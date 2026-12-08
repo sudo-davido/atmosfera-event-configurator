@@ -2,8 +2,10 @@
 
 import base64
 import binascii
-from datetime import datetime, timezone
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
+from hashlib import sha256
 from html import escape
 from hmac import compare_digest
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -12,6 +14,7 @@ import mimetypes
 import os
 from pathlib import Path
 import re
+import secrets
 import smtplib
 import sqlite3
 import ssl
@@ -81,17 +84,22 @@ DECOR_NOTICE = "As a reminder, Atmosfera does not arrange or setup any decoratio
 LINEN_COLORS = ("Bright White", "Ivory", "Black", "Custom Request")
 BAR_PACKAGES = {
     "No open bar": "",
-    "Sip & Savor": "$25.00/adult · Up to four house wines",
-    "Spirits": "$35.00/adult · Standard selection of spirits and mixers",
-    "Classic": "$45.00/adult · Two signature cocktails, house wine and standard spirits",
-    "Indulgence": "$59.00/adult · Three signature cocktails, house wine and expanded spirits",
-    "Extravagance": "$79.00/adult · Up to five signature cocktails, house wine and premium spirits",
+    "Sip & Savor": "$25/adult. A wine-focused bar with up to four house wines, including red and white, plus soft drinks and nonalcoholic beverages.",
+    "Spirits": "$35/adult. House spirits with soft drinks, fruit juices, and mixers. Wine is not included.",
+    "Classic": "$45/adult. Choose two signature cocktails. The package also includes house spirits, red and white house wine, soft drinks, juices, and mixers.",
+    "Indulgence": "$59/adult. Choose three signature cocktails and enjoy upgraded premium spirits, house red and white wine, soft drinks, juices, and mixers.",
+    "Extravagance": "$79/adult. Choose four signature cocktails. The package includes premium spirits, an expanded wine selection, specialty liquors such as cognac and scotch, plus soft drinks, juices, and mixers.",
     "Cash bar": "Standard cocktails, wines and spirits are available. The bar spend minimum is $1,000, or $1,500 on Saturdays. The client pays the minimum upfront and it is nonrefundable.",
 }
+CEREMONY_BAR_PACKAGES = {
+    "Sip & Savor": "$20/adult. Two hours of cocktail-hour bar service with up to four house wines, plus soft drinks and nonalcoholic beverages.",
+    "Classic": "$35/adult. Two hours of cocktail-hour bar service with two signature cocktails, house spirits, red and white house wine, soft drinks, juices, and mixers.",
+}
+DRY_EVENT_NOTICE = "If this is a dry event, please note that guests are not allowed to bring alcohol of any kind into the building."
 DINING_PLAN_NOTICE = "This is an example; final configuration will be determined by Atmosfera's team depending on your final guest count."
-TIME_SLOTS = tuple(f"{hour:02}:{minute:02}" for hour in range(24) for minute in (0, 30))
+TIME_SLOTS = tuple(f"{hour:02}:{minute:02}" for hour in range(8, 24) for minute in (0, 30)) + ("00:00",)
 COCKTAIL_PACKAGES = ("Classic", "Indulgence", "Extravagance")
-BYOB_NOTICE = "BYOB is subject to approval, and only soft drinks, beer & wine are permitted. Please include what you wish to bring, and your coordinator will follow up."
+BYOB_NOTICE = "BYOB is subject to approval, and only soft drinks, beer & wine are permitted. Please include what you wish to bring, and your coordinator will follow up. A corkage fee applies unless you have selected a bar package."
 BANQUET = {"event_format": ("Banquet Style",)}
 CEREMONY_SELECTIONS = ("Approve standard arrangement", "Request outdoor ceremony", "Request custom layout")
 CUSTOM_LAYOUT = "we will do our best to arrange for a custom layout. Additional fees may apply. Your coordinator will reach out to discuss options"
@@ -187,13 +195,14 @@ IN_HOUSE_MENUS = [
     question("plant_based_choices", "Plant-based substitutes · choose up to three", "dropdown_multi", when={"plant_based_request": ("Yes",)}, options=PLANT_BASED, count=3, help_text="A coordinator will reach out to discuss further."),
     question("dinner_dessert", "Dinner dessert · choose one", "choice", when=DINNER, options=("Coconut flan", "Fried red velvet Oreos", "Guava & cheese empanadas", "Chocolate chip cookies", "Lava cake", "Cheesecake", "Cheesecake (vegan option)")),
     question("add_passed", "Add an in-house passed appetizer package", "check", when={"food_provider": ("In-House",), "event_format": ("Lounge dining", "Banquet Style")}, help_text="Includes food. Choose four appetizers below."),
-    question("hot_appetizers", "Hot appetizers · choose four", "multi", when={"in_house_appetizers": ("Yes",)}, options=APPETIZERS, count=4),
+    question("hot_appetizers", "Hot appetizers · choose four", "multi", when={"in_house_hot_menu": ("Yes",)}, options=APPETIZERS, count=4),
     question("menu_confirmation", "Menu confirmation", "notice", when={"in_house_menu": ("Yes",)}, help_text=MENU_CONFIRMATION),
 ]
 
 QUESTIONS = {
     "Event Details": [
         question("name", "Name on the booking"),
+        question("primary_email", "Primary email address", "email", help_text="We’ll send your private link here so you can finish the form or update your answers later."),
         question("date", "Event date", "date"),
         question("contact", "Day-of-Contact"),
         question("phone", "Phone number", "tel"),
@@ -212,7 +221,7 @@ QUESTIONS = {
         question("ceremony_heading", "Ceremony", "group", when=CEREMONY),
         question("ceremony_layout", "Select ceremony layout", "choice", when=CEREMONY, options=CEREMONY_SELECTIONS),
         question("cocktail_hour_heading", "Cocktail Hour", "group", when=CEREMONY_AND_RECEPTION),
-        question("terrace_setup", "Terrace setup", "notice", help_text="This is our standard cocktail style setup on the terrace."),
+        question("terrace_setup", "Terrace setup", "notice", help_text="This is our standard cocktail style setup on the terrace. Guest access to the terrace is included with your reservation, weather permitting. The terrace closes at 10pm on weekdays and 11pm on weekends"),
         question("cocktail_weather", "Terrace weather plan", "notice", when=CEREMONY_AND_RECEPTION, help_text="Cocktail hour on the terrace is contingent on the weather. If weather doesn’t cooperate, we may move cocktail hour inside by the main bar while our team flips the room, or arrange an outdoor pavilion rental."),
         question("cocktail_hour_confirm", "Confirm the terrace plan for cocktail hour, weather permitting", "check", when=CEREMONY_AND_RECEPTION),
         question("pavilion", "Inquire about outdoor pavilion", "check", when=CEREMONY_AND_RECEPTION),
@@ -222,7 +231,7 @@ QUESTIONS = {
         question("wedding_format", "Event format", "choice", when={"type": ("Wedding",), "wedding_type": ("Reception only",)}, options=FORMATS),
         question("reception_format", "Reception format", "choice", when=CEREMONY_AND_RECEPTION, options=FORMATS),
         question("corporate_format", "Event format", "choice", when={"type": ("Corporate",)}, options=(*FORMATS, "Seminar")),
-        question("sweetheart", "Would you like a sweetheart table?", "yes_no", when=RECEPTION, help_text="A separate 3' table for the couple."),
+        question("sweetheart", "Would you like a sweetheart table?", "yes_no", when={**RECEPTION, "seated_reception": ("Yes",)}, help_text="A separate 3' table for the couple."),
         question("lounge_ack", "I acknowledge this", "check"),
         question("arts_setup", "Please describe how you will need the room setup. Please note that tables & seating are limited for this event format", "long", when={"type": ("Arts & Education",)}),
         question("terrace_confirm", "Confirm standard terrace setup", "check", when={**COCKTAIL_LAYOUT, "full_wedding": ("No",)}),
@@ -231,9 +240,11 @@ QUESTIONS = {
         question("layout", "Choose a floor plan", "layout"),
         question("bridal_loft_included", "Bridal Loft", "fixed_check", when={"type": ("Wedding",)}, help_text=f"Included with your wedding package. {BRIDAL_LOFT_NOTICE}"),
         question("bridal_loft_addon", "Bridal Loft · $195 additional charge", "check", when={"type": ("Private Celebration",)}, help_text=BRIDAL_LOFT_NOTICE),
-        *(question(key, label, "check") for key, label in ADD_ONS),
+        *(question(key, label, "check", when={"ceremony_only": ("No",)} if key in ("cake_stand", "dessert_table") else None) for key, label in ADD_ONS),
     ],
     "Catering": [
+        question("ceremony_catering_notice", "Ceremony-only catering", "notice", when={"ceremony_only": ("Yes",)}, help_text="For ceremony-only bookings, Atmosfera’s grazing table is the only catering option we offer. You can also tell us about any additional food you plan to bring."),
+        question("ceremony_grazing", "Add an Atmosfera grazing table", "check", when={"ceremony_only": ("Yes",)}),
         question("food_provider", "Food provided by", "choice", when={"standard_catering": ("Yes",)}, options=("In-House", "Other vendor")),
         question("vendor_service", "How will your vendor provide food?", "choice", when={"food_provider": ("Other vendor",)}, options=("Drop-off catering", "On-site chef")),
         question("dropoff_policy", "Drop-off catering", "notice", when={"vendor_service": ("Drop-off catering",)}, help_text=DROP_OFF_POLICY),
@@ -253,16 +264,17 @@ QUESTIONS = {
         question("caterer_menu", "Menu you ordered", "long", when={"external_food": ("Yes",)}),
         question("dropoff_menu_limit", "Drop-off buffet limits", "notice", when={"vendor_dropoff": ("Yes",)}, help_text="Buffet options are limited. A maximum of 8 hot options is possible."),
         *IN_HOUSE_MENUS,
-        question("extra_food_requested", "Are you planning to have any additional food to be provided or delivered for your event from another vendor? Cocktail bites? Desserts? Late night food?", "binary", when={"outside_food_allowed": ("Yes",)}),
-        question("extra_food", "List the additional food and vendors", "long", when={"extra_food_requested": ("Yes",)}),
+        question("ceremony_extra_food_requested", "Are you planning to bring or have any additional food delivered, such as cocktail bites or desserts?", "binary", when={"ceremony_only": ("Yes",)}),
+        question("extra_food_requested", "Are you planning to have any additional food to be provided or delivered for your event from another vendor? Cocktail bites? Desserts? Late night food?", "binary", when={"outside_food_allowed": ("Yes",), "ceremony_only": ("No",)}),
+        question("extra_food", "List the additional food and vendors", "long", when={"additional_food": ("Yes",)}),
         question("extra_food_fee", "Outside catering fees", "notice", when={"extra_food_requested": ("Yes",), "food_provider": ("In-House",)}, help_text="Additional fees may apply for outside catering if your package only includes in-house catering."),
         question("add_grazing", "Add a grazing table", "check", when={"food_selected": ("Yes",), "event_format": ("Lounge dining", "Banquet Style")}, help_text=ADD_ON_FOOD),
         question("grazing_size", "In-house grazing table size", "choice", when={"in_house_grazing": ("Yes",)}, options=GRAZING_SIZES),
         question("grazing_dietary", GRAZING_DIETARY, "long", when={"in_house_grazing": ("Yes",)}),
-        question("passing_included", "Add passing service", "fixed_check", when={"in_house_appetizers": ("Yes",)}, help_text="Selected automatically with your in-house appetizer package."),
-        question("passing_service", "Add passing service", "check", when={"standard_catering": ("Yes",), "in_house_appetizers": ("No",)}, help_text="Staff pass appetizers you provide. This service does not include food."),
+        question("passing_included", "Add passing service", "fixed_check", when={"in_house_appetizers": ("Yes",), "in_house_cocktail": ("No",)}, help_text="Selected automatically with your in-house appetizer package."),
+        question("passing_service", "Add passing service", "check", when={"standard_catering": ("Yes",), "in_house_appetizers": ("No",), "in_house_cocktail": ("No",)}, help_text="Staff pass appetizers you provide. This service does not include food."),
         question("passing_fee", "Passing service fee", "notice", when={"passing_service": ("Yes",), "outside_passing": ("Yes",)}, help_text="An additional fee applies for passing service without in-house catering."),
-        question("cake_cutting", "Add cake cutting", "check", when={"standard_catering": ("Yes",)}, help_text="our staff will cut, plate and serve your cake to your guests. Subject to an additional fee if not already part of your package"),
+        question("cake_cutting", "Add cake cutting", "check", when={"standard_catering": ("Yes",)}, help_text="Our staff will cut, plate and serve your cake to your guests. Subject to an additional fee if not already part of your package"),
     ],
     "Linens & Tableware": [
         question("decor_notice", "Decor", "notice", help_text=DECOR_NOTICE),
@@ -282,17 +294,28 @@ QUESTIONS = {
     ],
     "Beverage experience": [
         question("alcohol", "Will alcohol be served?", "yes_no"),
-        question("bar_package", "Bar option", "choice", when={"alcohol": ("Yes",)}, options=tuple(BAR_PACKAGES), help_text="Open bar packages include 4 hours of service and apply to every adult guest."),
-        *(question(f"bar_package_info_{index}", name, "notice", when={"bar_package": (name,)}, help_text=description)
+        question("standard_bar_duration", "Open bar duration", "notice", when={"alcohol": ("Yes",), "ceremony_only": ("No",)}, help_text="Open bar packages include four hours of service for every adult guest."),
+        question("ceremony_bar_duration", "Ceremony-only bar duration", "notice", when={"alcohol": ("Yes",), "ceremony_only": ("Yes",)}, help_text="Ceremony-only bar packages include two hours of cocktail-hour service for every adult guest."),
+        question("bar_package", "Bar option", "choice", when={"alcohol": ("Yes",)}, options=tuple(BAR_PACKAGES)),
+        *(question(f"bar_package_info_{index}", name, "notice", when={"bar_package": (name,), "ceremony_only": ("No",)}, help_text=description)
           for index, (name, description) in enumerate(BAR_PACKAGES.items()) if description),
+        *(question(f"ceremony_bar_info_{index}", name, "notice", when={"bar_package": (name,), "ceremony_only": ("Yes",)}, help_text=description)
+          for index, (name, description) in enumerate(CEREMONY_BAR_PACKAGES.items())),
+        question("bar_inclusions", "Open bar inclusions", "notice", when={"open_bar_selected": ("Yes",)}, help_text="Atmosfera bartenders handle bar setup and service. Glassware, ice, drinking water, and cocktail napkins are included."),
+        question("bar_toast", "Add a toast", "choice", when={"bar_package": tuple(name for name in BAR_PACKAGES if name != "No open bar")}, options=("Prosecco toast · $6 per person", "Champagne toast · $12 per person")),
+        question("dry_event_ack", "I acknowledge", "check", when={"alcohol": ("No",)}, help_text=DRY_EVENT_NOTICE),
         question("cocktail_requests", "Which signature cocktails would you like?", "long", when={"bar_package": COCKTAIL_PACKAGES}, help_text="List the cocktail names you’d like for your package."),
         question("coffee_tea", "Coffee & tea", "check", help_text="$10/guest"),
         question("mocktail_service", "Mocktail service", "check", help_text="$15/guest"),
+        question("mocktail_requests", "Which mocktails would you like?", "long", when={"mocktail_service": ("Yes",)}),
         question("beverages", "What nonalcoholic beverage service do you plan?", "long", when={"alcohol": ("No",)}),
         question("bring_own_beverages", "Request to bring own beverages", "check"),
         question("byob_details", "What would you like to bring?", "long", when={"bring_own_beverages": ("Yes",)}, help_text=BYOB_NOTICE),
+        question("dry_byob", "Dry event beverages", "notice", when={"bring_own_beverages": ("Yes",), "alcohol": ("No",)}, help_text="For a dry event, you may request to bring soft drinks only."),
         question("outdoor_bar", "Outdoor bar", "check"),
         question("outdoor_bar_weather", "Outdoor bar availability", "notice", when={"outdoor_bar": ("Yes",)}, help_text="An outdoor bar is only possible if weather permits."),
+        question("outdoor_bar_preference", "Which bar setup would you prefer?", "choice", when={"outdoor_bar": ("Yes",)}, options=("Outdoor bar instead of indoor bar", "Run both bars at the same time")),
+        question("both_bars_fee", "Both bars", "notice", when={"outdoor_bar_preference": ("Run both bars at the same time",)}, help_text="Running both bars at the same time costs an additional $295."),
         question("bar", "Bar service notes", "long"),
     ],
     "Vendors": [
@@ -330,7 +353,63 @@ def database():
         id TEXT PRIMARY KEY, created TEXT NOT NULL, answers TEXT NOT NULL,
         email TEXT NOT NULL, sent_at TEXT
     )""")
+    connection.execute("""CREATE TABLE IF NOT EXISTS bookings (
+        token_hash TEXT PRIMARY KEY, email TEXT NOT NULL, form TEXT NOT NULL,
+        step INTEGER NOT NULL, version INTEGER NOT NULL, revision INTEGER NOT NULL,
+        created TEXT NOT NULL, mail_attempt TEXT, link_sent INTEGER NOT NULL DEFAULT 0
+    )""")
+    connection.execute("""CREATE TABLE IF NOT EXISTS booking_submissions (
+        submission_id TEXT PRIMARY KEY, booking TEXT NOT NULL, revision INTEGER NOT NULL,
+        UNIQUE(booking, revision)
+    )""")
     return connection
+
+
+ANSWER_KEYS = {field["key"] for fields in QUESTIONS.values() for field in fields}
+
+
+def token_hash(token):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+        raise ValueError("This private link is invalid.")
+    return sha256(token.encode()).hexdigest()
+
+
+def read_booking(db, token):
+    db.row_factory = sqlite3.Row
+    booking = db.execute("SELECT * FROM bookings WHERE token_hash = ?", (token_hash(token),)).fetchone()
+    if booking is None:
+        raise ValueError("This private link could not be found.")
+    return booking
+
+
+def valid_email(value):
+    return len(value) <= 254 and bool(re.fullmatch(r"[A-Za-z0-9._%+!$&'*=/^{}|~#?-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", value))
+
+
+def save_booking(db, data, *, step, submitting=False):
+    email = data.get("primary_email", [""])[0].strip()
+    if not valid_email(email):
+        raise ValueError("Enter a valid primary email address.")
+    form = json.dumps({key: values for key, values in data.items() if key in ANSWER_KEYS})
+    token = data.get("resume_token", [""])[0]
+    if token:
+        booking = read_booking(db, token)
+        if booking["email"].casefold() != email.casefold():
+            raise ValueError("Use the primary email address associated with this private link.")
+        if data.get("draft_version", [""])[0] != str(booking["version"]):
+            raise ValueError("This form was saved in another tab. Reopen your private link to load the latest answers.")
+        db.execute("UPDATE bookings SET form = ?, step = ?, version = version + 1, revision = revision + ? WHERE token_hash = ?",
+                   (form, step, int(submitting), booking["token_hash"]))
+    else:
+        token = secrets.token_urlsafe(32)
+        now = datetime.now(timezone.utc)
+        recent = db.execute("SELECT COUNT(*) FROM bookings WHERE created > ? AND email = ? COLLATE NOCASE",
+                            ((now - timedelta(hours=1)).isoformat(), email)).fetchone()[0]
+        if recent >= 3:
+            raise ValueError("Several links were created for this email recently. Use the link already sent to your inbox.")
+        db.execute("INSERT INTO bookings (token_hash, email, form, step, version, revision, created) VALUES (?, ?, ?, ?, 1, ?, ?)",
+                   (token_hash(token), email, form, step, int(submitting), now.isoformat()))
+    return token, read_booking(db, token)
 
 
 def layout_available(answers):
@@ -347,8 +426,33 @@ def has_ceremony(answers):
     return all(answers.get(key) in options for key, options in CEREMONY.items())
 
 
+def ceremony_only(answers):
+    return answers.get("type") == "Wedding" and answers.get("wedding_type") == "Ceremony only"
+
+
+def schedule_issue(answers):
+    def at(key):
+        value = answers.get(key)
+        return TIME_SLOTS.index(value) if value in TIME_SLOTS else None
+
+    setup, start, ceremony, dinner, end = map(at, ("setup", "start", "ceremony_start", "dinner_start", "end"))
+    if setup is not None and start is not None and setup >= start:
+        return "Setup Start must be before Event Start."
+    if ceremony is not None and start is not None and ceremony < start:
+        return "Ceremony start time must be at or after Event Start."
+    if ceremony is not None and dinner is not None and ceremony >= dinner:
+        return "Ceremony start time must be before Dinner start time."
+    if end is not None and (
+        (start is not None and end <= start)
+        or any(time is not None and end < time for time in (setup, ceremony, dinner))
+    ):
+        return "Event End must be after Event Start and cannot be earlier than any other event time."
+    return ""
+
+
 def catering_conditions(answers):
     arts = answers.get("type") == "Arts & Education"
+    only_ceremony = ceremony_only(answers)
     provider = answers.get("food_provider")
     event_format = selected_format(answers)
     in_house = provider == "In-House"
@@ -359,7 +463,13 @@ def catering_conditions(answers):
         "chef_experience", "cocktail_passed", "add_passed"
     ))
     return {
-        "standard_catering": "No" if arts else "Yes",
+        "standard_catering": "No" if arts or only_ceremony else "Yes",
+        "ceremony_only": "Yes" if only_ceremony else "No",
+        "seated_reception": "No" if event_format == "Cocktail style" else "Yes",
+        "in_house_cocktail": "Yes" if in_house and event_format == "Cocktail style" else "No",
+        "in_house_hot_menu": "Yes" if appetizers or (in_house and answers.get("cocktail_hot") == "Yes") else "No",
+        "additional_food": answers.get("ceremony_extra_food_requested" if only_ceremony else "extra_food_requested", ""),
+        "open_bar_selected": "Yes" if answers.get("bar_package") in BAR_PACKAGES.keys() - {"No open bar", "Cash bar"} else "No",
         "outside_food_allowed": "No" if answers.get("type") == "Corporate" else "Yes",
         "event_format": event_format,
         "full_wedding": "Yes" if all(answers.get(key) in options for key, options in CEREMONY_AND_RECEPTION.items()) else "No",
@@ -374,7 +484,7 @@ def catering_conditions(answers):
         "vendor_dropoff": "Yes" if answers.get("vendor_service") == "Drop-off catering" else "No",
         "external_food": "Yes" if provider == "Other vendor" or answers.get("arts_food") == ARTS_DROP_OFF else "No",
         "in_house_grazing": "Yes" if (
-            answers.get("arts_food") == ARTS_GRAZING or answers.get("add_grazing") == "Yes"
+            answers.get("ceremony_grazing") == "Yes" or answers.get("arts_food") == ARTS_GRAZING or answers.get("add_grazing") == "Yes"
             or (provider == "In-House" and answers.get("cocktail_grazing") == "Yes")
         ) else "No",
     }
@@ -386,14 +496,16 @@ REQUIRED_FIELDS = {
     "reception_format", "corporate_format", "sweetheart", "arts_setup", "lounge_ack",
     "vendor_service", "arts_food", "banquet_service", "catering_company",
     "caterer_phone", "caterer_email", "caterer_menu", "grazing_size",
-    "buffet_side", "buffet_pasta", "buffet_rice", "buffet_salad", "dinner_dessert", "extra_food_requested", "extra_food",
+    "buffet_side", "buffet_pasta", "buffet_rice", "buffet_salad", "dinner_dessert", "extra_food_requested", "ceremony_extra_food_requested", "extra_food",
     "linens", "linens_ack", "linen_color", "linen_custom", "napkin_color", "napkin_custom",
-    "bar_package", "cocktail_requests", "byob_details",
+    "bar_package", "cocktail_requests", "byob_details", "dry_event_ack", "outdoor_bar_preference",
     "other_vendor_details", *(f"vendor_{key}_contact" for key, _ in VENDOR_ROLES),
 }
 
 
 def catering_options(key, options, answers):
+    if key == "bar_package" and ceremony_only(answers):
+        return tuple(CEREMONY_BAR_PACKAGES)
     if key == "food_provider" and answers.get("type") == "Corporate":
         return ("In-House",)
     if key == "banquet_service":
@@ -408,7 +520,7 @@ def catering_options(key, options, answers):
 def capacity_state(answers):
     guests = int(answers["guests"]) if answers.get("guests") else None
     event_format = selected_format(answers)
-    catered = bool(answers.get("food_provider")) or answers.get("arts_catering") == "Yes"
+    catered = bool(answers.get("food_provider")) or answers.get("arts_catering") == "Yes" or answers.get("ceremony_grazing") == "Yes"
     ceremony = has_ceremony(answers)
     standing = guests is not None and guests > CAPACITY["seated"] and (ceremony or event_format == "Seminar")
     lounge = event_format == "Lounge dining"
@@ -479,6 +591,8 @@ def collect(form):
                 value = "Yes"
             else:
                 value = form.get(key, [""])[0].strip()
+            if key == "banquet_service" and not value and accepted.get("vendor_service") == "Drop-off catering":
+                value = "Buffet style"
             options = {"yes_no": ("Yes", "No"), "binary": ("Yes", "No"), "check": ("Yes",), "time": TIME_SLOTS}.get(kind, field["options"])
             options = catering_options(key, options, accepted)
             if len(value) > 3000 or (value and options and value not in options):
@@ -487,8 +601,8 @@ def collect(form):
                 raise ValueError("Choose a floor plan or request a custom layout.")
             if key in REQUIRED_FIELDS and not value:
                 raise ValueError(f"Complete this question: “{label}”.")
-            if kind == "email" and value and not re.fullmatch(r"[^\s@]+@[^\s@]+", value):
-                raise ValueError("Enter a valid caterer email address.")
+            if kind == "email" and value and not valid_email(value):
+                raise ValueError(f"Enter a valid email address for “{label}”.")
             if value and kind == "number" and not re.fullmatch(r"[0-9]{1,9}", value):
                 raise ValueError("Guest counts must be whole numbers of zero or more.")
             accepted[key] = value
@@ -509,6 +623,8 @@ def collect(form):
                 answers[label] = value
         if answers:
             sections[section] = answers
+        if section == "Event Details" and (issue := schedule_issue(accepted)):
+            raise ValueError(issue)
     errors, _ = capacity_state(accepted)
     if errors:
         raise ValueError(errors[0])
@@ -517,40 +633,79 @@ def collect(form):
     return sections
 
 
-def email_body(identifier, created, sections):
-    lines = ["Atmosfera event details", f"Submission {identifier}", f"Received {created}"]
+def email_body(identifier, created, sections, revision=1, booking_reference=""):
+    title = "Updated submission" if revision > 1 else "Atmosfera event details"
+    lines = [title, f"Submission {identifier}", f"Received {created}"]
+    if booking_reference:
+        lines.extend([f"Booking reference {booking_reference}", f"Version {revision}"])
     for section, answers in sections.items():
         lines.extend(["", section])
         lines.extend(f"{label}: {value}" for label, value in answers.items())
     return "\n".join(lines)
 
 
-def send_pending():
-    settings = [os.environ.get(f"ATMOSFERA_{key}") for key in
-                ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "EMAIL_FROM", "EMAIL_TO")]
-    if not all(settings):
-        return False
-    host, user, password, sender, recipient = settings
+def mail_settings():
+    return tuple(os.environ.get(f"ATMOSFERA_{key}") for key in
+                 ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "EMAIL_FROM"))
+
+
+def send_mail(recipient, subject, body):
+    host, user, password, sender = mail_settings()
     port = int(os.environ.get("ATMOSFERA_SMTP_PORT", "587"))
+    with smtplib.SMTP(host, port, timeout=8) as smtp:
+        smtp.starttls(context=ssl.create_default_context())
+        smtp.login(user, password)
+        message = EmailMessage()
+        message["From"] = sender
+        message["To"] = recipient
+        message["Subject"] = subject
+        message.set_content(body)
+        smtp.send_message(message)
+
+
+def send_booking_link(booking, link):
+    if booking["link_sent"]:
+        return True
+    if not all(mail_settings()):
+        return False
+    now = datetime.now(timezone.utc)
+    with closing(database()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        pending = db.execute("SELECT link_sent, mail_attempt FROM bookings WHERE token_hash = ?",
+                             (booking["token_hash"],)).fetchone()
+        if pending[0]:
+            return True
+        if pending[1] and pending[1] > (now - timedelta(minutes=5)).isoformat():
+            return False
+        recent = db.execute("SELECT COUNT(*) FROM bookings WHERE mail_attempt > ?",
+                            ((now - timedelta(hours=1)).isoformat(),)).fetchone()[0]
+        if recent >= 100:
+            return False
+        db.execute("UPDATE bookings SET mail_attempt = ? WHERE token_hash = ?", (now.isoformat(), booking["token_hash"]))
+    send_mail(booking["email"], "Your private Atmosfera event form link",
+              f"Use this private link to finish your Atmosfera event form or update your answers later.\n\n{link}\n\nIf you did not request this link, you can ignore this message.")
+    with closing(database()) as db, db:
+        db.execute("UPDATE bookings SET link_sent = 1 WHERE token_hash = ?", (booking["token_hash"],))
+    return True
+
+
+def send_pending():
+    recipient = os.environ.get("ATMOSFERA_EMAIL_TO")
+    if not all(mail_settings()) or not recipient:
+        return False
     while True:
-        with database() as db:
+        with closing(database()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            pending = db.execute("SELECT id, email FROM submissions WHERE sent_at IS NULL ORDER BY created LIMIT 1").fetchone()
+            pending = db.execute("""SELECT s.id, s.email, b.revision FROM submissions s
+                                    LEFT JOIN booking_submissions b ON b.submission_id = s.id
+                                    WHERE s.sent_at IS NULL ORDER BY s.created LIMIT 1""").fetchone()
             if not pending:
                 return True
-            identifier, body = pending
-            with smtplib.SMTP(host, port, timeout=8) as smtp:
-                smtp.starttls(context=ssl.create_default_context())
-                smtp.login(user, password)
-                message = EmailMessage()
-                message["From"] = sender
-                message["To"] = recipient
-                message["Subject"] = f"Atmosfera event submission {identifier[:8]}"
-                message.set_content(body)
-                smtp.send_message(message)
-                db.execute("UPDATE submissions SET sent_at = ? WHERE id = ?",
-                           (datetime.now(timezone.utc).isoformat(), identifier))
-                db.commit()
+            identifier, body, revision = pending
+            subject = "Updated submission" if revision and revision > 1 else "Atmosfera event submission"
+            send_mail(recipient, f"{subject} {identifier[:8]}", body)
+            db.execute("UPDATE submissions SET sent_at = ? WHERE id = ?",
+                       (datetime.now(timezone.utc).isoformat(), identifier))
 
 
 def render_form():
@@ -607,7 +762,7 @@ def render_form():
                 continue
             if kind == "time":
                 choices = "".join(
-                    f'<option value="{slot}">{int(slot[:2]) % 12 or 12}:{slot[3:]} {"AM" if int(slot[:2]) < 12 else "PM"}</option>'
+                    f'<option value="{slot}">{int(slot[:2]) % 12 or 12}:{slot[3:]} {"AM" if int(slot[:2]) < 12 else "PM"}{" (midnight)" if slot == "00:00" else ""}</option>'
                     for slot in TIME_SLOTS
                 )
                 control = f'<select name="{key}" id="{key}"><option value="">Choose a time</option>{choices}</select>'
@@ -663,13 +818,15 @@ def render_form():
         seated_notice=SEATING_NOTICE, lounge_notice=LOUNGE_NOTICE,
         arts_grazing=ARTS_GRAZING, arts_dropoff=ARTS_DROP_OFF,
         dining_plan_notice=DINING_PLAN_NOTICE,
+        time_slots=TIME_SLOTS, ceremony_bar_packages=list(CEREMONY_BAR_PACKAGES),
     )).replace("<", "\\u003c")
     local_note = "" if RENDER_URL or PUBLIC_ORIGIN else "<p>Local test form. Use sample answers.</p>"
     return f"""<p id="progress" aria-live="polite"></p>
     <h1 id="step-title" tabindex="-1">Event Details</h1>{local_note}
     <p class="required-note" id="required-note">Fields marked * are required.</p>
     <noscript><p>Enable JavaScript to use the step-by-step form.</p></noscript>
-    <form method="post" novalidate><input type="hidden" name="id" value="{uuid4().hex}">
+    <form method="post" action="/" novalidate><input type="hidden" name="id" value="{uuid4().hex}">
+    <input type="hidden" name="resume_token"><input type="hidden" name="draft_version">
     {''.join(fields)}
     <section class="step" data-title="Review" hidden>
       <p>Review your answers and use Edit to update any section.</p><div id="review-answers"></div>
@@ -678,8 +835,13 @@ def render_form():
       <button type="button" id="back" hidden>Back</button>
       <button type="button" id="next">Next</button>
       <button type="button" id="return-review" hidden>Return to review</button>
+      <button type="button" id="save-draft" class="secondary">Save and finish later</button>
       <button type="submit" id="submit" hidden>Submit event details</button>
-    </nav></form>
+    </nav>
+    <p id="draft-status" role="status" aria-live="polite" hidden></p>
+    <p id="draft-link-tools" hidden><button type="button" class="secondary" id="copy-draft-link">Copy private link</button>
+      <input id="private-draft-link" aria-label="Private form link" readonly></p>
+    </form>
     <dialog id="plan-lightbox" aria-labelledby="plan-lightbox-title">
       <div class="lightbox-header">
         <h2 id="plan-lightbox-title"></h2>
@@ -695,9 +857,9 @@ def render_form():
         <form method="dialog"><button autofocus>Close</button></form>
       </div>
       <ul>
-        <li>Open bar packages include four hours of service with Atmosfera’s bartenders. The bar closes 30 minutes before the event ends, with last call 15 minutes before closing.</li>
+        <li><span id="bar-summary-duration"></span> The bar closes 30 minutes before the event ends, with last call 15 minutes before closing.</li>
         <li>Popular cocktails include margaritas, palomas, espresso martinis, and old fashioneds. Ask your coordinator about custom requests.</li>
-        <li>{escape(BAR_PACKAGES["Cash bar"])}</li>
+        <li id="bar-summary-cash">{escape(BAR_PACKAGES["Cash bar"])}</li>
         <li>Only Atmosfera staff serve from the bar. Shots and straight pours are unavailable. Outside beverages require approval.</li>
       </ul>
     </dialog>
@@ -721,10 +883,112 @@ const back = document.querySelector('#back');
 const next = document.querySelector('#next');
 const submit = document.querySelector('#submit');
 const returnReview = document.querySelector('#return-review');
+const saveDraft = document.querySelector('#save-draft');
+const draftStatus = document.querySelector('#draft-status');
+const draftLink = document.querySelector('#private-draft-link');
 const layout = form.elements.layout;
 const custom = 'Request custom layout';
 let step = 0;
 let editing = false;
+let savingDraft = false;
+
+function draftMessage(message) {
+  draftStatus.textContent = message;
+  draftStatus.hidden = !message;
+}
+
+async function draftRequest(action, data) {
+  const response = await fetch('/draft/' + action, {method: 'POST', body: data});
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || 'The form could not be saved. Please try again.');
+  return result;
+}
+
+function connectDraft(token, result) {
+  form.elements.resume_token.value = token;
+  form.elements.draft_version.value = String(result.version);
+  form.elements.primary_email.readOnly = true;
+  submit.textContent = result.revision ? 'Submit updated details' : 'Submit event details';
+  draftLink.value = window.location.origin + '/#resume=' + token;
+  document.querySelector('#draft-link-tools').hidden = false;
+}
+
+saveDraft.onclick = async () => {
+  const email = form.elements.primary_email;
+  if (!email.validity.valid || !email.value.trim()) {
+    openStep(0);
+    email.reportValidity();
+    return;
+  }
+  savingDraft = true;
+  saveDraft.disabled = true;
+  submit.disabled = true;
+  const data = new URLSearchParams(new FormData(form));
+  data.set('draft_step', String(step));
+  draftMessage('Saving your progress…');
+  try {
+    const result = await draftRequest('save', data);
+    connectDraft(result.token, result);
+    window.history.replaceState(null, '', draftLink.value);
+    draftMessage(result.emailed
+      ? 'Progress saved. Check your primary email for your private link.'
+      : 'Progress saved. Copy your private link to return later. We couldn’t email it right now.');
+  } catch (error) {
+    draftMessage(error.message || 'Your progress couldn’t be saved. Please try again.');
+  } finally {
+    savingDraft = false;
+    saveDraft.disabled = false;
+    submit.disabled = false;
+  }
+};
+
+document.querySelector('#copy-draft-link').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(draftLink.value);
+    draftMessage('Private link copied.');
+  } catch {
+    draftLink.select();
+    draftLink.focus();
+    draftMessage('Use your browser’s copy command to copy the private link.');
+  }
+};
+
+function restoreAnswers(answers) {
+  for (const input of form.querySelectorAll('[name]')) {
+    const saved = answers[input.name];
+    if (!saved || input === layout || input.name === 'banquet_service') continue;
+    if (input.type === 'checkbox' || input.type === 'radio') {
+      if (!input.hasAttribute('data-fixed')) input.checked = saved.includes(input.value);
+    } else if (!input.readOnly) {
+      input.value = saved[0];
+    }
+  }
+  update();
+  layout.value = answers.layout?.[0] || '';
+  update();
+  if (answers.banquet_service) form.elements.banquet_service.value = answers.banquet_service[0];
+  update();
+}
+
+async function resumeDraft() {
+  const token = new URLSearchParams(window.location.hash.slice(1)).get('resume');
+  if (!token) return;
+  form.inert = true;
+  try {
+    const result = await draftRequest('open', new URLSearchParams({resume_token: token}));
+    restoreAnswers(result.answers);
+    connectDraft(token, result);
+    openStep(Math.min(result.step, reviewIndex));
+    draftMessage(result.revision
+      ? 'You can edit your saved answers here. Coordination is notified when you submit updated details.'
+      : 'Your saved answers are ready to continue.');
+  } catch (error) {
+    draftMessage(error.message || 'The private link couldn’t be opened. Please try again.');
+    draftStatus.scrollIntoView({block: 'nearest'});
+  } finally {
+    form.inert = false;
+  }
+}
 const lightbox = document.querySelector('#plan-lightbox');
 const planImage = document.querySelector('#plan-image');
 const planFrame = document.querySelector('#plan-image-frame');
@@ -754,7 +1018,14 @@ lightbox.onclick = event => {
 };
 const generalPlan = document.querySelector('#general-plan');
 generalPlan.onclick = () => showPlan(generalPlan.dataset.preview, 'General venue floor plan');
-document.querySelector('#bar-info').onclick = () => document.querySelector('#bar-summary').showModal();
+document.querySelector('#bar-info').onclick = () => {
+  const ceremonyOnly = isCeremonyOnly();
+  document.querySelector('#bar-summary-duration').textContent = ceremonyOnly
+    ? 'Ceremony-only bar packages include two hours of cocktail-hour service.'
+    : 'Open bar packages include four hours of service with Atmosfera’s bartenders.';
+  document.querySelector('#bar-summary-cash').hidden = ceremonyOnly;
+  document.querySelector('#bar-summary').showModal();
+};
 const capacity = config.capacity;
 const venueIndex = steps.findIndex(panel => panel.dataset.title === 'Venue Layout');
 const cateringIndex = steps.findIndex(panel => panel.dataset.title === 'Catering');
@@ -775,6 +1046,7 @@ function showNotice(id, message) {
 
 function conditionValue(key) {
   const type = value('type');
+  const ceremonyOnly = isCeremonyOnly();
   const provider = value('food_provider');
   const artsFood = value('arts_food');
   const format = config.format_keys.map(value).find(Boolean) || '';
@@ -784,7 +1056,13 @@ function conditionValue(key) {
   const dinner = inHouse && ['Family style', 'Plated service'].includes(value('banquet_service'));
   const appetizers = inHouse && ['chef_experience', 'cocktail_passed', 'add_passed'].some(value);
   const derived = {
-    standard_catering: type === 'Arts & Education' ? 'No' : 'Yes',
+    standard_catering: type === 'Arts & Education' || ceremonyOnly ? 'No' : 'Yes',
+    ceremony_only: ceremonyOnly ? 'Yes' : 'No',
+    seated_reception: format === 'Cocktail style' ? 'No' : 'Yes',
+    in_house_cocktail: inHouse && format === 'Cocktail style' ? 'Yes' : 'No',
+    in_house_hot_menu: appetizers || (inHouse && value('cocktail_hot')) ? 'Yes' : 'No',
+    additional_food: value(ceremonyOnly ? 'ceremony_extra_food_requested' : 'extra_food_requested'),
+    open_bar_selected: ['Sip & Savor', 'Spirits', 'Classic', 'Indulgence', 'Extravagance'].includes(value('bar_package')) ? 'Yes' : 'No',
     outside_food_allowed: type === 'Corporate' ? 'No' : 'Yes',
     event_format: format,
     full_wedding: type === 'Wedding' && value('wedding_type') === 'Ceremony & Reception' ? 'Yes' : 'No',
@@ -798,13 +1076,22 @@ function conditionValue(key) {
     food_selected: provider && type !== 'Arts & Education' ? 'Yes' : 'No',
     vendor_dropoff: value('vendor_service') === 'Drop-off catering' ? 'Yes' : 'No',
     external_food: provider === 'Other vendor' || artsFood === config.arts_dropoff ? 'Yes' : 'No',
-    in_house_grazing: artsFood === config.arts_grazing || value('add_grazing') ||
+    in_house_grazing: value('ceremony_grazing') || artsFood === config.arts_grazing || value('add_grazing') ||
       (provider === 'In-House' && value('cocktail_grazing')) ? 'Yes' : 'No',
   };
   return Object.hasOwn(derived, key) ? derived[key] : value(key);
 }
 
 function updateCateringChoices(key) {
+  if (key === 'bar_package') {
+    const control = form.elements[key];
+    for (const option of control.options) {
+      option.disabled = option.hidden = isCeremonyOnly() && Boolean(option.value) &&
+        !config.ceremony_bar_packages.includes(option.value);
+      if (option.disabled && option.selected) control.value = '';
+    }
+    return;
+  }
   if (key !== 'food_provider' && key !== 'banquet_service') return;
   const control = form.elements[key];
   const dropoff = value('vendor_service') === 'Drop-off catering';
@@ -820,6 +1107,23 @@ function updateCateringChoices(key) {
     option.disabled = unavailable;
     if (unavailable && option.selected) control.value = '';
   }
+  if (key === 'banquet_service' && dropoff && !control.disabled) control.value = 'Buffet style';
+}
+
+function isCeremonyOnly() {
+  return value('type') === 'Wedding' && value('wedding_type') === 'Ceremony only';
+}
+
+function scheduleIssue() {
+  const [setup, start, ceremony, dinner, end] = ['setup', 'start', 'ceremony_start', 'dinner_start', 'end']
+    .map(key => config.time_slots.indexOf(value(key)));
+  if (setup >= 0 && start >= 0 && setup >= start) return 'Setup Start must be before Event Start.';
+  if (ceremony >= 0 && start >= 0 && ceremony < start) return 'Ceremony start time must be at or after Event Start.';
+  if (ceremony >= 0 && dinner >= 0 && ceremony >= dinner) return 'Ceremony start time must be before Dinner start time.';
+  if (end >= 0 && ((start >= 0 && end <= start) || [setup, ceremony, dinner].some(time => end < time))) {
+    return 'Event End must be after Event Start and cannot be earlier than any other event time.';
+  }
+  return '';
 }
 
 function hasCeremony() {
@@ -832,7 +1136,7 @@ function capacityState() {
   const count = value('guests');
   const guests = /^[0-9]{1,9}$/.test(count) ? Number(count) : null;
   const format = config.format_keys.map(value).find(Boolean) || '';
-  const catered = Boolean(value('food_provider')) || value('arts_catering') === 'Yes';
+  const catered = Boolean(value('food_provider')) || value('arts_catering') === 'Yes' || value('ceremony_grazing') === 'Yes';
   const lounge = format === 'Lounge dining';
   const standing = guests !== null && guests > capacity.seated && (format === 'Seminar' || hasCeremony());
   const acknowledge = lounge && guests !== null && guests > capacity.lounge_notice && guests <= capacity.seated;
@@ -1069,7 +1373,7 @@ function validateStep() {
   if (!validate(steps[step])) return false;
   const state = capacityState();
   let issue = '';
-  if (step === 0 && state.guests > capacity.cocktail) issue = capacityError(state);
+  if (step === 0) issue = scheduleIssue() || (state.guests > capacity.cocktail ? capacityError(state) : '');
   if (step === venueIndex || step === cateringIndex) issue = capacityError(state);
   issue ||= menuIssue(steps[step]);
   showStepError(step, issue);
@@ -1100,8 +1404,16 @@ back.onclick = () => openStep(step - 1);
 next.onclick = () => { if (validateStep()) openStep(step + 1); };
 returnReview.onclick = () => { if (validate(steps[step])) openStep(reviewIndex); };
 form.addEventListener('submit', event => {
-  if (step !== reviewIndex) {
+  if (savingDraft || step !== reviewIndex) {
     event.preventDefault();
+    return;
+  }
+  const scheduleError = scheduleIssue();
+  if (scheduleError) {
+    event.preventDefault();
+    editing = true;
+    openStep(0);
+    showStepError(0, scheduleError);
     return;
   }
   const invalid = steps.findIndex(panel => panel.querySelector(':invalid'));
@@ -1132,10 +1444,20 @@ form.addEventListener('submit', event => {
 });
 update();
 openStep(0, false);
+resumeDraft();
 """
 
 
 class FormHandler(BaseHTTPRequestHandler):
+    def json_response(self, data, status=200):
+        body = json.dumps(data).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def page(self, content, status=200):
         body = f"""<!doctype html><html lang="en"><meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -1241,36 +1563,89 @@ class FormHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.has_access():
             return
+        is_draft = self.path in ("/draft/save", "/draft/open")
+        origin = self.headers.get("Origin")
         origins = {origin for origin in (RENDER_URL, PUBLIC_ORIGIN) if origin}
         if not origins:
             origins.add(f"http://{self.headers.get('Host')}")
-        if self.path != "/" or self.headers.get("Origin") not in origins:
-            self.page("<h1>Open the Atmosfera form to submit</h1>", 403)
+        if (self.path != "/" and not is_draft) or origin not in origins:
+            if is_draft:
+                self.json_response({"error": "Open the Atmosfera form to continue."}, 403)
+            else:
+                self.page("<h1>Open the Atmosfera form to submit</h1>", 403)
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 < length <= 250_000:
                 raise ValueError("Check the amount of text in your answers.")
             data = parse_qs(self.rfile.read(length).decode(), max_num_fields=200)
+            if is_draft:
+                self.handle_draft(data, origin)
+                return
             identifier = data.get("id", [""])[0]
             if not re.fullmatch(r"[0-9a-f]{32}", identifier):
                 raise ValueError("Open a fresh form and try again.")
             sections = collect(data)
+            created = datetime.now(timezone.utc).isoformat()
+            link = ""
+            link_sent = False
+            with closing(database()) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                duplicate = db.execute("SELECT 1 FROM submissions WHERE id = ?", (identifier,)).fetchone()
+                if not duplicate:
+                    token, booking = save_booking(db, data, step=len(QUESTIONS), submitting=True)
+                    revision = booking["revision"]
+                    reference = booking["token_hash"][:12]
+                    db.execute("INSERT INTO submissions VALUES (?, ?, ?, ?, NULL)",
+                               (identifier, created, json.dumps(sections),
+                                email_body(identifier, created, sections, revision, reference)))
+                    db.execute("INSERT INTO booking_submissions VALUES (?, ?, ?)",
+                               (identifier, booking["token_hash"], revision))
+            if not duplicate:
+                link = f"{origin}/#resume={token}"
+                link_sent = self.try_booking_link(booking, link)
         except ValueError as error:
-            self.page(f"<h1>Please check the form</h1><p>{escape(str(error))}</p><p>Use your browser’s Back button to return to your answers.</p>", 400)
+            if is_draft:
+                self.json_response({"error": str(error)}, 400)
+            else:
+                self.page(f"<h1>Please check the form</h1><p>{escape(str(error))}</p><p>Use your browser’s Back button to return to your answers.</p>", 400)
             return
-        created = datetime.now(timezone.utc).isoformat()
-        with database() as db:
-            db.execute("INSERT OR IGNORE INTO submissions VALUES (?, ?, ?, ?, NULL)",
-                       (identifier, created, json.dumps(sections), email_body(identifier, created, sections)))
         try:
             send_pending()
         except (OSError, smtplib.SMTPException, ValueError) as error:
             self.log_error("Coordination email still pending: %s", type(error).__name__)
-        with database() as db:
+        with closing(database()) as db:
             body, sent_at = db.execute("SELECT email, sent_at FROM submissions WHERE id = ?", (identifier,)).fetchone()
         status = "Sent to coordination." if sent_at else "Your answers are saved. Email to coordination is pending."
-        self.page(f"<h1>Submission saved</h1><p>{status}</p><pre>{escape(body)}</pre><a href='/'>Return to the form</a>")
+        resume = ""
+        if link:
+            link_status = "Your private link was sent to your primary email." if link_sent else "Keep this private link to return later. We couldn’t email it right now."
+            reopen = link.replace("/#resume=", "/?edit=1#resume=", 1)
+            resume = f'<p>{link_status} <a href="{escape(reopen, quote=True)}">Reopen this event form</a></p>'
+        self.page(f"<h1>Submission saved</h1><p>{status}</p>{resume}<pre>{escape(body)}</pre><a href='/'>Start a new event form</a>")
+
+    def try_booking_link(self, booking, link):
+        try:
+            return send_booking_link(booking, link)
+        except (OSError, smtplib.SMTPException, ValueError) as error:
+            self.log_error("Private form link not emailed: %s", type(error).__name__)
+            return False
+
+    def handle_draft(self, data, origin):
+        if self.path == "/draft/open":
+            with closing(database()) as db:
+                booking = read_booking(db, data.get("resume_token", [""])[0])
+            self.json_response(dict(answers=json.loads(booking["form"]), step=booking["step"],
+                                    version=booking["version"], revision=booking["revision"]))
+            return
+        step = int(data.get("draft_step", ["0"])[0])
+        if not 0 <= step <= len(QUESTIONS):
+            raise ValueError("Open the Atmosfera form to save your progress.")
+        with closing(database()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            token, booking = save_booking(db, data, step=step)
+        self.json_response(dict(token=token, version=booking["version"], revision=booking["revision"],
+                                emailed=self.try_booking_link(booking, f"{origin}/#resume={token}")))
 
 
 if __name__ == "__main__":
