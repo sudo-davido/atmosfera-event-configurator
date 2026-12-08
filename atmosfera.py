@@ -559,7 +559,7 @@ def render_form():
         fields.append(f'<fieldset class="step" data-title="{escape(section)}" {"hidden" if index else ""}><legend>{escape(section)}</legend>')
         if section == "Venue Layout":
             plan_url = escape(media_url(GENERAL_FLOOR_PLAN), quote=True)
-            fields.append(f'<p><a href="{plan_url}" target="_blank" rel="noopener">View general venue floor plan</a></p>')
+            fields.append(f'<p><button type="button" class="secondary" id="general-plan" data-preview="{plan_url}">View general venue floor plan</button></p>')
             fields.append('<p>Photos show example setups. Your final layout may differ.</p>')
         for field in questions:
             key, label, kind = (field[prop] for prop in ("key", "label", "kind"))
@@ -645,7 +645,7 @@ def render_form():
         fields.append("</fieldset>")
     config = json.dumps(dict(
         layouts=[dict(row, photo_url=media_url(row["photo"]) if row["photo"] else "",
-                      pdf_url=media_url(row["pdf"]) if row["pdf"] else "") for row in LAYOUTS],
+                      preview_url=media_url(plan_preview(row["pdf"])) if row["pdf"] else "") for row in LAYOUTS],
         outdoor=OUTDOOR, custom=CUSTOM_LAYOUT, addons=[key for key, _ in ADD_ONS],
         capacity=CAPACITY, format_keys=FORMAT_KEYS, descriptions=FORMAT_DESCRIPTIONS,
         seated_notice=SEATING_NOTICE, lounge_notice=LOUNGE_NOTICE,
@@ -666,6 +666,14 @@ def render_form():
       <button type="button" id="return-review" hidden>Return to review</button>
       <button type="submit" id="submit" hidden>Submit event details</button>
     </nav></form>
+    <dialog id="plan-lightbox" aria-labelledby="plan-lightbox-title">
+      <div class="lightbox-header">
+        <h2 id="plan-lightbox-title"></h2>
+        <button type="button" id="plan-zoom" class="secondary" aria-pressed="false">Zoom in</button>
+        <form method="dialog"><button autofocus>Close</button></form>
+      </div>
+      <div id="plan-image-frame"><img id="plan-image" alt=""></div>
+    </dialog>
     <script type="application/json" id="form-config">{config}</script><script>{FORM_SCRIPT}</script>"""
 
 
@@ -673,9 +681,13 @@ def media_url(filename):
     return "/media/" + quote(filename, safe="")
 
 
+def plan_preview(pdf):
+    return f"{Path(pdf).stem}-preview.png"
+
+
 FORM_SCRIPT = """
 const config = JSON.parse(document.querySelector('#form-config').textContent);
-const form = document.querySelector('form');
+const form = document.querySelector('main > form');
 const steps = [...form.querySelectorAll('.step')];
 const reviewIndex = steps.length - 1;
 const back = document.querySelector('#back');
@@ -686,6 +698,32 @@ const layout = form.elements.layout;
 const custom = 'Request custom layout';
 let step = 0;
 let editing = false;
+const lightbox = document.querySelector('#plan-lightbox');
+const planImage = document.querySelector('#plan-image');
+const planFrame = document.querySelector('#plan-image-frame');
+const planZoom = document.querySelector('#plan-zoom');
+
+function setPlanZoom(zoomed) {
+  planFrame.classList.toggle('zoomed', zoomed);
+  planZoom.textContent = zoomed ? 'Zoom out' : 'Zoom in';
+  planZoom.setAttribute('aria-pressed', String(zoomed));
+  planFrame.scrollTo(0, 0);
+}
+
+function showPlan(src, title) {
+  document.querySelector('#plan-lightbox-title').textContent = title;
+  planImage.src = src;
+  planImage.alt = title;
+  setPlanZoom(false);
+  lightbox.showModal();
+}
+
+planZoom.onclick = () => setPlanZoom(planZoom.getAttribute('aria-pressed') !== 'true');
+lightbox.onclick = event => {
+  if (event.target === lightbox) lightbox.close();
+};
+const generalPlan = document.querySelector('#general-plan');
+generalPlan.onclick = () => showPlan(generalPlan.dataset.preview, 'General venue floor plan');
 const capacity = config.capacity;
 const venueIndex = steps.findIndex(panel => panel.dataset.title === 'Venue Layout');
 const cateringIndex = steps.findIndex(panel => panel.dataset.title === 'Catering');
@@ -865,13 +903,14 @@ function updateLayout(state) {
       caption.textContent = row.example;
       card.append(caption);
     }
-    if (row.pdf_url) {
-      const pdf = document.createElement('a');
-      pdf.href = row.pdf_url;
-      pdf.target = '_blank';
-      pdf.rel = 'noopener';
-      pdf.textContent = 'View PDF: ' + row.name;
-      card.append(pdf);
+    if (row.preview_url) {
+      const preview = document.createElement('button');
+      preview.type = 'button';
+      preview.className = 'secondary';
+      preview.textContent = 'View floor plan';
+      preview.setAttribute('aria-label', 'View floor plan: ' + row.name);
+      preview.onclick = () => showPlan(row.preview_url, row.name);
+      card.append(preview);
     }
     media.append(card);
   }
@@ -1094,6 +1133,13 @@ class FormHandler(BaseHTTPRequestHandler):
         img{{display:block;max-width:100%;max-height:22rem;border-radius:.35rem;margin-bottom:.5rem}}
         #layout-media{{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:1rem}}
         #layout-media article,#review-answers section{{background:#fffdf8;padding:1rem;border:1px solid #ccc4b7;border-radius:.5rem;margin-bottom:1rem}}
+        #plan-lightbox{{box-sizing:border-box;width:min(96vw,68rem);max-height:94vh;border:1px solid #ccc4b7;border-radius:.6rem;padding:1rem;background:#fffdf8;color:inherit}}
+        #plan-lightbox::backdrop{{background:#181a17c9}}
+        .lightbox-header{{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin-bottom:.75rem}}
+        .lightbox-header h2{{flex:1 1 12rem;margin:0;font-size:1.25rem}}
+        #plan-image-frame{{max-height:72vh;overflow:auto;background:white}}
+        #plan-image{{width:auto;max-width:100%;max-height:72vh;margin:0 auto;object-fit:contain}}
+        #plan-image-frame.zoomed img{{width:150%;min-width:60rem;max-width:none;max-height:none}}
         #review-answers h2{{display:inline-block;margin:0 .7rem 0 0;font-size:1.15rem}}
         nav{{display:flex;flex-wrap:wrap;gap:.6rem}}
         button{{background:#303f32;color:white;border:0;border-radius:.3rem;padding:.8rem 1rem;font:inherit;cursor:pointer}}
@@ -1139,7 +1185,7 @@ class FormHandler(BaseHTTPRequestHandler):
             return
         if path.startswith("/media/"):
             filename = unquote(path.removeprefix("/media/"))
-            configured = {INDOOR_CEREMONY_PHOTO, TERRACE_COCKTAIL_PHOTO, GENERAL_FLOOR_PLAN, CATERER_GUIDELINES, VENDOR_AGREEMENT, *(row[key] for row in LAYOUTS for key in ("photo", "pdf"))}
+            configured = {INDOOR_CEREMONY_PHOTO, TERRACE_COCKTAIL_PHOTO, GENERAL_FLOOR_PLAN, CATERER_GUIDELINES, VENDOR_AGREEMENT, *(row[key] for row in LAYOUTS for key in ("photo", "pdf")), *(plan_preview(row["pdf"]) for row in LAYOUTS if row["pdf"])}
             media = Path(__file__).with_name("media") / filename
             allowed_types = {".pdf", ".jpg", ".jpeg", ".png", ".webp", ".gif"}
             if filename in configured and filename == Path(filename).name and media.suffix.lower() in allowed_types and media.is_file():
