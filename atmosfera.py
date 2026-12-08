@@ -183,23 +183,36 @@ PAVILION_FEE = "The outdoor pavilion is an additional $900 fee and requires at l
 OTHER_TERRACE_EVENTS = {"type": ("Private Celebration", "Corporate")}
 BUFFET = {"in_house_buffet": ("Yes",)}
 DINNER = {"in_house_dinner": ("Yes",)}
+BUFFET_DESSERTS = ("Coconut flan", "Tres leches")
+DINNER_DESSERTS = ("Coconut flan", "Fried red velvet Oreos", "Guava & cheese empanadas", "Chocolate chip cookies", "Lava cake", "Cheesecake", "Cheesecake (vegan option)")
+MENU_EXTRAS = {
+    "buffet_extra_entrees": "buffet_entrees",
+    "dinner_extra_entrees": "dinner_entrees",
+    "buffet_extra_desserts": "buffet_dessert",
+    "dinner_extra_desserts": "dinner_dessert",
+}
+
 IN_HOUSE_MENUS = [
     question("buffet_heading", "In-house buffet menu", "group", when=BUFFET),
     question("buffet_entrees", "Protein entrées · choose three", "multi", when=BUFFET, options=BUFFET_ENTREES, count=3),
+    question("buffet_extra_entrees", "Additional entrées · $10 per person each", "menu_extras", when=BUFFET, options=BUFFET_ENTREES, count=len(BUFFET_ENTREES)),
     question("buffet_side", "Side · choose one", "choice", when=BUFFET, options=("Eggplant Parmesan", "Sautéed eggplant", "Mixed vegetables", "Mashed potatoes", "Pastelón", "Stewed beans", "Stewed peas", "Sweet plantains", "Elotes")),
     question("buffet_pasta", "Pasta · choose one", "choice", when=BUFFET, options=("Fettuccine Alfredo (chicken or seafood variants)", "Penne alla vodka (chicken or shrimp variants)", "Mac & cheese (chicken or shrimp variants)", "Lasagna", "Baked ziti", "Spaghetti with turkey meatballs")),
     question("buffet_rice", "Rice · choose one", "choice", when=BUFFET, options=("Moro with peas", "Moro with black beans", "Moro with red beans", "Vegetable rice", "Yellow rice", "White rice", "Seafood rice (paella)", "Spanish fried rice (chofan; chicken, shrimp or mixed variants)")),
     question("buffet_salad", "Salad · choose one", "choice", when=BUFFET, options=("Macaroni salad", "Potato salad", "Garden salad", "Caesar salad", "Greek salad")),
-    question("buffet_dessert", "Optional dessert · $5 per person", "choice", when=BUFFET, options=("Coconut flan", "Tres leches")),
+    question("buffet_dessert", "Optional dessert · $5 per person", "choice", when=BUFFET, options=BUFFET_DESSERTS),
+    question("buffet_extra_desserts", "Additional dessert · $5 per person each", "menu_extras", when={"buffet_dessert": BUFFET_DESSERTS}, options=BUFFET_DESSERTS, count=len(BUFFET_DESSERTS)),
     question("chef_experience", "Add a chef’s experience", "check", when=BUFFET, help_text="Adds hot appetizers prepared fresh by the chef alongside the buffet."),
     question("dinner_heading", "In-house plated or family-style menu", "group", when=DINNER),
     question("dinner_appetizers", "Dinner appetizers · choose four", "multi", when=DINNER, options=(*APPETIZERS, "Shrimp ceviche (cold)", "Goat cheese salad (cold)"), count=4),
     question("dinner_appetizer_service", "How would you like the appetizers served?", "choice", when=DINNER, options=("Served at the tables", "Passed before dinner")),
     question("dinner_entrees", "Dinner entrées · choose two", "multi", when=DINNER, options=DINNER_ENTREES, count=2),
+    question("dinner_extra_entrees", "Additional entrées · $10 per person each", "menu_extras", when=DINNER, options=DINNER_ENTREES, count=len(DINNER_ENTREES)),
     question("dinner_sides", "Dinner sides · choose two", "multi", when=DINNER, options=DINNER_SIDES, count=2),
     question("plant_based_request", "Would you like to request any plant-based substitutes?", "check", when=DINNER),
     question("plant_based_choices", "Plant-based substitutes · choose up to three", "dropdown_multi", when={"plant_based_request": ("Yes",)}, options=PLANT_BASED, count=3, help_text="A coordinator will reach out to discuss further."),
-    question("dinner_dessert", "Dinner dessert · choose one", "choice", when=DINNER, options=("Coconut flan", "Fried red velvet Oreos", "Guava & cheese empanadas", "Chocolate chip cookies", "Lava cake", "Cheesecake", "Cheesecake (vegan option)")),
+    question("dinner_dessert", "Dinner dessert · choose one", "choice", when=DINNER, options=DINNER_DESSERTS),
+    question("dinner_extra_desserts", "Additional dessert · $5 per person each", "menu_extras", when=DINNER, options=DINNER_DESSERTS, count=len(DINNER_DESSERTS)),
     question("add_passed", "Add an in-house passed appetizer package", "check", when={"food_provider": ("In-House",), "event_format": ("Lounge dining", "Banquet Style"), "corporate_food_addons": ("No",), "in_house_dinner": ("No",)}, help_text="Includes food. Choose four appetizers below."),
     question("hot_appetizers", "Hot appetizers · choose four", "multi", when={"in_house_hot_menu": ("Yes",)}, options=APPETIZERS, count=4),
     question("menu_confirmation", "Menu confirmation", "notice", when={"in_house_menu": ("Yes",)}, help_text=MENU_CONFIRMATION),
@@ -630,10 +643,15 @@ def collect(form):
                 continue
             if key == "lounge_ack" and not capacity_state(accepted)[1]:
                 continue
-            if kind in ("multi", "dropdown_multi"):
+            if kind in ("multi", "dropdown_multi", "menu_extras"):
                 selections = form.get(key, [])
                 count = field["count"]
-                minimum = 1 if kind == "dropdown_multi" else count
+                minimum = {"dropdown_multi": 1, "menu_extras": 0}.get(kind, count)
+                if kind == "menu_extras":
+                    if set(selections).intersection(form.get(MENU_EXTRAS[key], [])):
+                        raise ValueError("Choose additional dishes that are not already on your menu.")
+                    if not selections:
+                        continue
                 if not minimum <= len(selections) <= count or len(set(selections)) != len(selections) or any(
                     selection not in field["options"] for selection in selections
                 ):
@@ -855,7 +873,7 @@ def render_form():
                 tag = "p" if kind == "notice" else "h2"
                 fields.append(f'<{tag} class="{kind}" data-when="{conditions}" hidden>{escape(content)}</{tag}>')
                 continue
-            if kind in ("multi", "dropdown_multi"):
+            if kind in ("multi", "dropdown_multi", "menu_extras"):
                 items = []
                 for index, option in enumerate(field["options"]):
                     option_id = f"{key}-{index}"
@@ -867,6 +885,9 @@ def render_form():
                     minimum = 1
                     choices = f'<details><summary>Select plant-based options</summary>{choices}</details>'
                     help_text = f'<p class="notice">{escape(field["help"])}</p>'
+                elif kind == "menu_extras":
+                    minimum = 0
+                    choices = f'<details><summary>Choose optional additions</summary>{choices}</details>'
                 fields.append(f'<fieldset class="field menu-options" data-key="{key}" data-when="{conditions}" data-count="{field["count"]}" data-min="{minimum}" aria-describedby="{key}-status"><legend>{escape(label)}</legend><small id="{key}-status" aria-live="polite"></small>{choices}{help_text}</fieldset>')
                 continue
             if kind == "binary":
@@ -910,6 +931,7 @@ def render_form():
             if key == "guests":
                 fields.append('<p id="billing-notice" class="notice" hidden aria-live="polite"></p>')
             if key == "corporate_format":
+                fields.append('<p id="format-capacity-notice" class="notice" hidden aria-live="polite"></p>')
                 fields.append('<ul id="format-descriptions" hidden></ul>')
             if key == "ceremony_layout":
                 fields.append('<p id="seating-notice" class="notice" hidden aria-live="polite"></p>')
@@ -933,6 +955,7 @@ def render_form():
         dining_plan_notice=DINING_PLAN_NOTICE,
         time_slots=TIME_SLOTS, ceremony_bar_packages=list(CEREMONY_BAR_PACKAGES),
         bar_add_on_rates=BAR_ADD_ON_RATES,
+        menu_extras=MENU_EXTRAS,
     )).replace("<", "\\u003c")
     local_note = "" if RENDER_URL or PUBLIC_ORIGIN else "<p>Local test form. Use sample answers.</p>"
     return f"""<p id="progress" aria-live="polite"></p>
@@ -1300,20 +1323,42 @@ function capacityState() {
   return {type, guests, format, catered, lounge, standing, acknowledge, layoutAvailable};
 }
 
+function formatCapacityIssue(guests, format) {
+  if (guests === null) return '';
+  if (format === 'Banquet Style' && guests > capacity.rectangular) {
+    return 'Banquet seating can accommodate up to ' + capacity.rectangular + ' guests, including the couple.';
+  }
+  if (format === 'Lounge dining' && guests > capacity.seated) {
+    return 'Lounge dining can accommodate up to ' + capacity.seated + ' guests.';
+  }
+  if (guests > capacity.seated && format !== 'Cocktail style' &&
+      (guests === capacity.cocktail || !(format === 'Seminar' || hasCeremony()))) {
+    return 'This guest count requires a cocktail-style event.';
+  }
+  return '';
+}
+
+function updateFormatChoices(control) {
+  const count = value('guests');
+  const guests = /^[0-9]{1,9}$/.test(count) ? Number(count) : null;
+  for (const option of control.options) {
+    const issue = option.value ? formatCapacityIssue(guests, option.value) : '';
+    option.dataset.capacityIssue = issue;
+    option.disabled = Boolean(issue);
+    if (option.disabled && option.selected) control.value = '';
+  }
+}
+
 function capacityError(state, includeAcknowledgment = true) {
   if (value('additional_tables') && !['rectangular_table_count', 'round_table_count'].some(key => Number(value(key)) > 0)) {
     return 'Enter a quantity for at least one type of additional table.';
   }
-  const {guests, format, catered, lounge, standing, acknowledge} = state;
+  const {guests, format, catered, acknowledge} = state;
   if (guests !== null) {
     if (guests > capacity.cocktail) return 'The venue can accommodate a maximum of 100 guests.';
     if (catered && guests > capacity.seated) return 'Catered events can have up to 75 guests.';
-    if (format === 'Banquet Style' && guests > capacity.rectangular) return 'Banquet seating can accommodate up to 68 guests, including the couple.';
-    if (lounge && guests > capacity.seated) return 'Lounge dining can accommodate up to 75 guests.';
-    if (guests > capacity.seated && format !== 'Cocktail style' &&
-        (guests === capacity.cocktail || !standing)) {
-      return 'This guest count requires a cocktail-style event.';
-    }
+    const issue = formatCapacityIssue(guests, format);
+    if (issue) return issue;
   }
   if (includeAcknowledgment && acknowledge && !value('lounge_ack')) return 'Acknowledge the Lounge dining seating notice in Venue Layout.';
   return '';
@@ -1324,6 +1369,10 @@ function updateCapacity() {
   const {type, guests, format, standing, acknowledge} = state;
   const descriptions = document.querySelector('#format-descriptions');
   const availableFormats = config.format_keys.map(key => form.elements[key]).find(input => !input.disabled);
+  const reasons = availableFormats
+    ? [...new Set([...availableFormats.options].map(option => option.dataset.capacityIssue).filter(Boolean))]
+    : [];
+  showNotice('format-capacity-notice', reasons.join(' '));
   descriptions.replaceChildren();
   if (availableFormats) {
     for (const option of availableFormats.options) {
@@ -1424,13 +1473,19 @@ function update() {
     group.hidden = !shown;
     const inputs = [...group.querySelectorAll('input, select, textarea')];
     const count = Number(group.dataset.count);
+    const primary = config.menu_extras[group.dataset.key];
+    const alreadyChosen = primary ? new Set(new FormData(form).getAll(primary)) : new Set();
+    for (const input of inputs) {
+      if (alreadyChosen.has(input.value)) input.checked = false;
+    }
     const checked = count ? inputs.filter(input => input.checked).length : 0;
     for (const input of inputs) {
-      input.disabled = !shown || input.hasAttribute('data-fixed') || (count && checked >= count && !input.checked);
+      input.disabled = !shown || input.hasAttribute('data-fixed') || alreadyChosen.has(input.value) || (count && checked >= count && !input.checked);
     }
     if (count) group.querySelector('small').textContent = Number(group.dataset.min) === count
       ? checked + ' of ' + count + ' selected'
-      : checked + ' selected (up to ' + count + ')';
+      : checked + ' selected' + (primary ? '' : ' (up to ' + count + ')');
+    if (config.format_keys.includes(group.dataset.key)) updateFormatChoices(inputs[0]);
     updateCateringChoices(group.dataset.key);
   }
   updateLayout(updateCapacity());
