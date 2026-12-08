@@ -24,11 +24,11 @@ EVENT_TYPES = ("Wedding", "Private Celebration", "Corporate", "Arts & Education"
 WEDDING_TYPES = ("Ceremony only", "Reception only", "Ceremony & Reception")
 FORMATS = ("Cocktail style", "Lounge dining", "Banquet Style")
 FORMAT_KEYS = ("private_format", "wedding_format", "reception_format", "corporate_format")
-CAPACITY = dict(billing=20, cocktail=100, seated=75, lounge_notice=68, rectangular=68, round=60, round_sweetheart=62)
+CAPACITY = dict(billing=20, cocktail=100, seated=75, lounge_notice=68, rectangular=68, round=60)
 FORMAT_DESCRIPTIONS = {
     "Cocktail style": "Standing room only. Up to 100 guests.",
     "Lounge dining": "Unassigned mixed seating and standing room. Small round tables only.",
-    "Banquet Style": "Assigned seating for all guests. Rectangular tables seat up to 68, including the couple. Round tables seat up to 60, or up to 62 with a sweetheart table.",
+    "Banquet Style": "Assigned seating for all guests. Rectangular tables seat up to 68, including the couple. The layouts offered depend on your guest count.",
     "Seminar": "Presentation seating for up to 75 guests.",
 }
 SEATING_NOTICE = "Please note, only 75 guests maximum can be seated. Any additional guests will have standing room only."
@@ -113,41 +113,33 @@ AV_NOTICE = "We can provide a projector connection via HDMI or AirPlay. You are 
 DINING_EVENT_TYPES = ("Wedding", "Private Celebration", "Corporate")
 
 
-def banquet_layout(id_, name, pdf, guests, *, photo="", example="", round_tables=False, sweetheart=False):
+def layout_option(id_, name, format_, minimum, maximum, *, pdf="", photo="", shape="", sweetheart=None, example=""):
     return dict(id=id_, name=name, pdf=pdf, photo=photo, example=example,
                 event_types=("Wedding",) if sweetheart else DINING_EVENT_TYPES,
-                formats=("Banquet Style",), min_guests=1, max_guests=guests,
-                table_shape="Round tables" if round_tables else "Rectangular tables",
-                sweetheart=sweetheart)
+                formats=(format_,), min_guests=minimum, max_guests=maximum,
+                table_shape=shape, sweetheart=sweetheart)
+
+
+def banquet_layout(id_, name, minimum, maximum, *, pdf="", photo="", shape="Rectangular tables", sweetheart=None, example=""):
+    return layout_option(id_, name, "Banquet Style", minimum, maximum, pdf=pdf, photo=photo,
+                         shape=shape, sweetheart=sweetheart, example=example)
 
 
 LAYOUTS = [
-    dict(id="indoor-cocktail", name="Indoor cocktail setup", photo="indoor-cocktail.jpg",
-         pdf="", event_types=DINING_EVENT_TYPES, formats=("Cocktail style",), min_guests=1, max_guests=100),
-    dict(id="lounge-1", name="Lounge dining setup 1", photo="lounge-dining.jpg",
-         pdf="", event_types=DINING_EVENT_TYPES, formats=("Lounge dining",), min_guests=1, max_guests=75),
-    dict(id="lounge-2", name="Lounge dining setup 2", photo="lounge-dining-2.jpg",
-         pdf="", event_types=DINING_EVENT_TYPES, formats=("Lounge dining",), min_guests=1, max_guests=75),
-    banquet_layout("banquet-16", "Banquet 16", "Banquet-16.pdf", 16),
-    banquet_layout("banquet-24", "Banquet 24", "Banquet-24.pdf", 24, photo="banquet-24.jpg"),
-    banquet_layout("banquet-36-s", "Banquet 36 + sweetheart table", "Banquet-36+S.pdf", 38, sweetheart=True),
-    banquet_layout("banquet-48", "Banquet 48", "Banquet-48.pdf", 48, photo="banquet-48.jpg"),
-    banquet_layout("banquet-48-s", "Banquet 48 + sweetheart table", "Banquet-48+S.pdf", 50, sweetheart=True,
-                   photo="banquet-48.jpg", example="Example photo: banquet 48 without the sweetheart table"),
-    banquet_layout("banquet-54-s", "Banquet 54 + sweetheart table", "Banquet-54+S.pdf", 56,
-                   photo="banquet-54-sweetheart.jpg", sweetheart=True),
-    banquet_layout("banquet-60-round", "Round banquet", "Banquet-60-round.pdf", 60, round_tables=True,
-                   photo="banquet-round-example.jpg", example="Example photo: round banquet setup for up to 50"),
-    banquet_layout("banquet-60-round-s", "Round banquet + sweetheart table", "Banquet-60-round+S.pdf", 62,
-                   photo="banquet-round-example.jpg", example="Example photo: round banquet setup for up to 50",
-                   round_tables=True, sweetheart=True),
-    banquet_layout("banquet-66-s", "Banquet 66 + sweetheart table", "Banquet-66+S.pdf", 68, sweetheart=True,
-                   photo="banquet-64-sweetheart-example.jpg", example="Example photo: banquet 64 + sweetheart table"),
-    banquet_layout("banquet-u32", "U-shaped banquet 32", "Banquet-U-32.pdf", 32),
-    banquet_layout("banquet-u32-s", "U-shaped banquet 32 + sweetheart table", "Banquet-U-32+S.pdf", 34, sweetheart=True),
-    banquet_layout("banquet-u44", "U-shaped banquet 44", "Banquet-U-44.pdf", 44, photo="banquet-u44.jpg"),
-    banquet_layout("banquet-u44-s", "U-shaped banquet 44 + sweetheart table", "Banquet-U-44+S.pdf", 46, sweetheart=True,
-                   photo="banquet-u44.jpg", example="Example photo: U-shaped banquet 44 without the sweetheart table"),
+    layout_option("indoor-cocktail", "Indoor cocktail setup", "Cocktail style", 1, 100, photo="indoor-cocktail.jpg"),
+    layout_option("lounge-1", "Lounge dining setup 1", "Lounge dining", 1, 75, photo="lounge-dining.jpg"),
+    layout_option("lounge-2", "Lounge dining setup 2", "Lounge dining", 1, 75, photo="lounge-dining-2.jpg"),
+    layout_option("seminar", "Standard seminar setup", "Seminar", 1, 99, photo="indoor-ceremony.jpg", example="Example of seated rows."),
+    banquet_layout("single-row", "Single row", 1, 23, pdf="Banquet-24.pdf", photo="banquet-24.jpg", example="Example of a single-row setup."),
+    banquet_layout("round", "Round tables", 24, 60, pdf="Banquet-60-round.pdf", photo="banquet-round-example.jpg", shape="Round tables", sweetheart=False),
+    banquet_layout("round-s", "Round tables", 24, 62, pdf="Banquet-60-round+S.pdf", photo="banquet-round-example.jpg", shape="Round tables", sweetheart=True),
+    banquet_layout("u-shape", "U-shape", 24, 44, pdf="Banquet-U-44.pdf", photo="banquet-u44.jpg", sweetheart=False),
+    banquet_layout("u-shape-s", "U-shape", 24, 44, pdf="Banquet-U-44+S.pdf", photo="banquet-u44.jpg", sweetheart=True),
+    banquet_layout("two-rows", "2 rectangular rows", 24, 50, pdf="Banquet-48.pdf", photo="banquet-48.jpg", sweetheart=False),
+    banquet_layout("two-rows-s", "2 rectangular rows", 24, 50, pdf="Banquet-48+S.pdf", photo="banquet-48.jpg", sweetheart=True, example="Photo shows the rows without the sweetheart table."),
+    banquet_layout("three-rows", "3 rectangular rows", 45, 68, photo="banquet-54-sweetheart.jpg", sweetheart=False, example="Photo shows the row arrangement with a sweetheart table."),
+    banquet_layout("three-rows-s", "3 rectangular rows", 45, 60, pdf="Banquet-54+S.pdf", photo="banquet-54-sweetheart.jpg", sweetheart=True),
+    banquet_layout("three-rows-large-s", "3 rectangular rows", 63, 68, pdf="Banquet-66+S.pdf", photo="banquet-64-sweetheart-example.jpg", sweetheart=True),
 ]
 
 
@@ -213,20 +205,26 @@ QUESTIONS = {
         question("guests", "Expected Guest count", "number"),
     ],
     "Venue Layout": [
+        question("ceremony_heading", "Ceremony", "group", when=CEREMONY),
+        question("ceremony_layout", "Select ceremony layout", "choice", when=CEREMONY, options=CEREMONY_SELECTIONS),
+        question("cocktail_hour_heading", "Cocktail Hour", "group", when=CEREMONY_AND_RECEPTION),
+        question("terrace_setup", "Terrace setup", "notice", help_text="This is our standard cocktail style setup on the terrace."),
+        question("cocktail_weather", "Terrace weather plan", "notice", when=CEREMONY_AND_RECEPTION, help_text="Cocktail hour on the terrace is contingent on the weather. If weather doesn’t cooperate, we may move cocktail hour inside by the main bar while our team flips the room, or arrange an outdoor pavilion rental."),
+        question("cocktail_hour_confirm", "Confirm the terrace plan for cocktail hour, weather permitting", "check", when=CEREMONY_AND_RECEPTION),
+        question("pavilion", "Inquire about outdoor pavilion", "check", when=CEREMONY_AND_RECEPTION),
+        question("pavilion_notice", "Outdoor pavilion", "notice", when={"pavilion": ("Yes",)}, help_text="The outdoor pavilion is an additional $900 fee and requires at least 48 hours’ notice."),
+        question("reception_heading", "Reception", "group", when=RECEPTION),
         question("private_format", "Event format", "choice", when={"type": ("Private Celebration",)}, options=FORMATS),
         question("wedding_format", "Event format", "choice", when={"type": ("Wedding",), "wedding_type": ("Reception only",)}, options=FORMATS),
-        question("reception_format", "Reception format", "choice", when={"type": ("Wedding",), "wedding_type": ("Ceremony & Reception",)}, options=FORMATS),
+        question("reception_format", "Reception format", "choice", when=CEREMONY_AND_RECEPTION, options=FORMATS),
         question("corporate_format", "Event format", "choice", when={"type": ("Corporate",)}, options=(*FORMATS, "Seminar")),
+        question("sweetheart", "Would you like a sweetheart table?", "yes_no", when=RECEPTION, help_text="A separate 3' table for the couple."),
         question("lounge_ack", "I acknowledge this", "check"),
         question("arts_setup", "Please describe how you will need the room setup. Please note that tables & seating are limited for this event format", "long", when={"type": ("Arts & Education",)}),
-        question("ceremony_layout", "This is our standard indoor ceremony setup.", "choice", when=CEREMONY, options=CEREMONY_SELECTIONS),
-        question("sweetheart", "Request a Sweetheart table", "check", when=RECEPTION, help_text="A separate 3' table for the couple."),
-        question("banquet_tables", "Banquet tables", "choice", when={"banquet_tables_ready": ("Yes",)}, options=("Round tables", "Rectangular tables")),
-        question("terrace_setup", "Terrace setup", "notice", help_text="This is our standard cocktail style setup on the terrace."),
-        question("terrace_confirm", "Confirm standard terrace setup", "check", when=COCKTAIL_LAYOUT),
-        question("terrace_custom", "Request custom layout", "check", when=COCKTAIL_LAYOUT),
+        question("terrace_confirm", "Confirm standard terrace setup", "check", when={**COCKTAIL_LAYOUT, "full_wedding": ("No",)}),
+        question("terrace_custom", "Request custom layout", "check", when={**COCKTAIL_LAYOUT, "full_wedding": ("No",)}),
         question("terrace_custom_info", "Custom terrace layout", "notice", when={"terrace_custom": ("Yes",)}, help_text=CUSTOM_LAYOUT),
-        question("layout", "Floor plan", "layout"),
+        question("layout", "Choose a floor plan", "layout"),
         question("bridal_loft_included", "Bridal Loft", "fixed_check", when={"type": ("Wedding",)}, help_text=f"Included with your wedding package. {BRIDAL_LOFT_NOTICE}"),
         question("bridal_loft_addon", "Bridal Loft · $195 additional charge", "check", when={"type": ("Private Celebration",)}, help_text=BRIDAL_LOFT_NOTICE),
         *(question(key, label, "check") for key, label in ADD_ONS),
@@ -330,7 +328,7 @@ def database():
 
 
 def layout_available(answers):
-    return bool(answers.get("type")) and (
+    return bool(answers.get("type")) and answers.get("type") != "Arts & Education" and (
         answers["type"] != "Wedding" or answers.get("wedding_type") in RECEPTION["wedding_type"]
     )
 
@@ -341,10 +339,6 @@ def selected_format(answers):
 
 def has_ceremony(answers):
     return all(answers.get(key) in options for key, options in CEREMONY.items())
-
-
-def round_limit(answers):
-    return CAPACITY["round_sweetheart"] if answers.get("sweetheart") == "Yes" else CAPACITY["round"]
 
 
 def catering_conditions(answers):
@@ -362,9 +356,7 @@ def catering_conditions(answers):
         "standard_catering": "No" if arts else "Yes",
         "outside_food_allowed": "No" if answers.get("type") == "Corporate" else "Yes",
         "event_format": event_format,
-        "banquet_tables_ready": "Yes" if event_format == "Banquet Style" and (
-            not has_ceremony(answers) or answers.get("ceremony_layout")
-        ) else "No",
+        "full_wedding": "Yes" if all(answers.get(key) in options for key, options in CEREMONY_AND_RECEPTION.items()) else "No",
         "automatic_linens": "Yes" if automatic_linens else "No",
         "using_linens": "Yes" if automatic_linens or answers.get("linens") == "Yes" else "No",
         "in_house_buffet": "Yes" if buffet else "No",
@@ -382,6 +374,9 @@ def catering_conditions(answers):
 
 
 REQUIRED_FIELDS = {
+    *(field["key"] for field in QUESTIONS["Event Details"]),
+    "ceremony_layout", "cocktail_hour_confirm", "private_format", "wedding_format",
+    "reception_format", "corporate_format", "sweetheart", "arts_setup", "lounge_ack",
     "vendor_service", "arts_food", "banquet_service", "catering_company",
     "caterer_phone", "caterer_email", "caterer_menu", "grazing_size",
     "buffet_side", "buffet_pasta", "buffet_rice", "buffet_salad", "dinner_dessert", "extra_food",
@@ -419,19 +414,12 @@ def capacity_state(answers):
             errors.append("Catered events can have up to 75 guests.")
         elif event_format == "Banquet Style" and guests > CAPACITY["rectangular"]:
             errors.append("Banquet seating can accommodate up to 68 guests, including the couple.")
-        elif event_format == "Banquet Style" and answers.get("banquet_tables") == "Round tables" and guests > round_limit(answers):
-            errors.append(f"Round banquet tables are available for {round_limit(answers)} guests or fewer.")
         elif lounge and guests > CAPACITY["seated"]:
             errors.append("Lounge dining can accommodate up to 75 guests.")
         elif guests > CAPACITY["seated"] and event_format != "Cocktail style" and (
             guests == CAPACITY["cocktail"] or not standing
         ):
             errors.append("This guest count requires a cocktail-style event.")
-    if event_format == "Banquet Style" and not answers.get("banquet_tables"):
-        if ceremony and not answers.get("ceremony_layout"):
-            errors.append("Choose your ceremony setup before selecting banquet tables.")
-        else:
-            errors.append("Choose round or rectangular banquet tables.")
     if acknowledge and answers.get("lounge_ack") != "Yes":
         errors.append("Acknowledge the Lounge dining seating notice in Venue Layout.")
     return errors, acknowledge
@@ -447,8 +435,7 @@ def eligible_layouts(answers):
     return {row["id"]: row for row in LAYOUTS if (
         answers["type"] in row["event_types"] and event_format in row["formats"]
         and row["min_guests"] <= guests <= row["max_guests"]
-        and (event_format != "Banquet Style" or row.get("table_shape") == answers.get("banquet_tables"))
-        and (row.get("table_shape") != "Round tables" or row.get("sweetheart", False) == (answers.get("sweetheart") == "Yes"))
+        and (row["sweetheart"] is None or row["sweetheart"] == (answers.get("sweetheart") == "Yes"))
     )}
 
 
@@ -489,6 +476,8 @@ def collect(form):
             options = catering_options(key, options, accepted)
             if len(value) > 3000 or (value and options and value not in options):
                 raise ValueError("Please check your answers and try again.")
+            if kind == "layout" and not value and not (accepted.get("terrace_confirm") or accepted.get("terrace_custom")):
+                raise ValueError("Choose a floor plan or request a custom layout.")
             if key in REQUIRED_FIELDS and not value:
                 raise ValueError(f"Complete this question: “{label}”.")
             if kind == "email" and value and not re.fullmatch(r"[^\s@]+@[^\s@]+", value):
@@ -505,7 +494,11 @@ def collect(form):
                     row = eligible_layouts(accepted).get(value)
                     if row is None:
                         raise ValueError("The selected floor plan is unavailable for these event details.")
-                    value = f"{row['name']} ({row['pdf'] or row['photo']})"
+                    if row.get("table_shape"):
+                        accepted["banquet_tables"] = row["table_shape"]
+                    value = row["name"]
+                    if row["pdf"] or row["photo"]:
+                        value += f" ({row['pdf'] or row['photo']})"
                 answers[label] = value
         if answers:
             sections[section] = answers
@@ -560,7 +553,8 @@ def render_form():
         if section == "Venue Layout":
             plan_url = escape(media_url(GENERAL_FLOOR_PLAN), quote=True)
             fields.append(f'<p><button type="button" class="secondary" id="general-plan" data-preview="{plan_url}">View general venue floor plan</button></p>')
-            fields.append('<p>Photos show example setups. Your final layout may differ.</p>')
+            fields.append("<p>Atmosfera staff will setup the venue according to your selected event format and guest count, and we'll use our best discretion to make final configurations. For custom tailored setups, additional consultation is required.</p>")
+            fields.append('<p>Photos and floor plans show example setups. Your final configuration may vary.</p>')
         for field in questions:
             key, label, kind = (field[prop] for prop in ("key", "label", "kind"))
             conditions = escape(json.dumps(field["when"]), quote=True)
@@ -621,6 +615,8 @@ def render_form():
             if field["help"]:
                 help_text = f'<small id="{key}-help">{escape(field["help"])}</small>'
                 control = control.replace(f'id="{key}"', f'id="{key}" aria-describedby="{key}-help"')
+            if key in REQUIRED_FIELDS:
+                label += " *"
             style = "check" if kind == "fixed_check" else kind
             fields.append(f'<div class="field {style}" data-when="{conditions}" data-key="{key}"><label for="{key}">{escape(label)}</label>{help_text}{control}</div>')
             if key == "phone":
@@ -654,6 +650,7 @@ def render_form():
     local_note = "" if RENDER_URL or PUBLIC_ORIGIN else "<p>Local test form. Use sample answers.</p>"
     return f"""<p id="progress" aria-live="polite"></p>
     <h1 id="step-title" tabindex="-1">Event Details</h1>{local_note}
+    <p class="required-note" id="required-note">Fields marked * are required.</p>
     <noscript><p>Enable JavaScript to use the step-by-step form.</p></noscript>
     <form method="post" novalidate><input type="hidden" name="id" value="{uuid4().hex}">
     {''.join(fields)}
@@ -755,7 +752,7 @@ function conditionValue(key) {
     standard_catering: type === 'Arts & Education' ? 'No' : 'Yes',
     outside_food_allowed: type === 'Corporate' ? 'No' : 'Yes',
     event_format: format,
-    banquet_tables_ready: format === 'Banquet Style' && (!hasCeremony() || value('ceremony_layout')) ? 'Yes' : 'No',
+    full_wedding: type === 'Wedding' && value('wedding_type') === 'Ceremony & Reception' ? 'Yes' : 'No',
     automatic_linens: automaticLinens ? 'Yes' : 'No',
     using_linens: automaticLinens || value('linens') === 'Yes' ? 'Yes' : 'No',
     in_house_buffet: buffet ? 'Yes' : 'No',
@@ -776,8 +773,9 @@ function updateCateringChoices(key) {
   const control = form.elements[key];
   const dropoff = value('vendor_service') === 'Drop-off catering';
   const guests = value('guests');
+  const selectedPlan = config.layouts.find(row => row.id === layout.value);
   const family = !dropoff &&
-    (value('banquet_tables') === 'Round tables' || (guests && Number(guests) < 50));
+    (selectedPlan?.table_shape === 'Round tables' || (guests && Number(guests) < 50));
   for (const option of control.options) {
     const unavailable = key === 'food_provider'
       ? value('type') === 'Corporate' && option.value === 'Other vendor'
@@ -792,10 +790,6 @@ function hasCeremony() {
   return value('type') === 'Wedding' && ['Ceremony only', 'Ceremony & Reception'].includes(value('wedding_type'));
 }
 
-function roundLimit() {
-  return value('sweetheart') === 'Yes' ? capacity.round_sweetheart : capacity.round;
-}
-
 function capacityState() {
   const type = value('type');
   const wedding = value('wedding_type');
@@ -806,7 +800,7 @@ function capacityState() {
   const lounge = format === 'Lounge dining';
   const standing = guests !== null && guests > capacity.seated && (format === 'Seminar' || hasCeremony());
   const acknowledge = lounge && guests !== null && guests > capacity.lounge_notice && guests <= capacity.seated;
-  const layoutAvailable = Boolean(type) && (type !== 'Wedding' || ['Reception only', 'Ceremony & Reception'].includes(wedding));
+  const layoutAvailable = Boolean(type) && type !== 'Arts & Education' && (type !== 'Wedding' || ['Reception only', 'Ceremony & Reception'].includes(wedding));
   return {type, guests, format, catered, lounge, standing, acknowledge, layoutAvailable};
 }
 
@@ -816,15 +810,12 @@ function capacityError(state, includeAcknowledgment = true) {
     if (guests > capacity.cocktail) return 'The venue can accommodate a maximum of 100 guests.';
     if (catered && guests > capacity.seated) return 'Catered events can have up to 75 guests.';
     if (format === 'Banquet Style' && guests > capacity.rectangular) return 'Banquet seating can accommodate up to 68 guests, including the couple.';
-    if (format === 'Banquet Style' && value('banquet_tables') === 'Round tables' && guests > roundLimit()) return 'Round banquet tables are available for ' + roundLimit() + ' guests or fewer.';
     if (lounge && guests > capacity.seated) return 'Lounge dining can accommodate up to 75 guests.';
     if (guests > capacity.seated && format !== 'Cocktail style' &&
         (guests === capacity.cocktail || !standing)) {
       return 'This guest count requires a cocktail-style event.';
     }
   }
-  if (format === 'Banquet Style' && !value('banquet_tables')) return hasCeremony() && !value('ceremony_layout')
-    ? 'Choose your ceremony setup before selecting banquet tables.' : 'Choose round or rectangular banquet tables.';
   if (includeAcknowledgment && acknowledge && !value('lounge_ack')) return 'Acknowledge the Lounge dining seating notice in Venue Layout.';
   return '';
 }
@@ -844,12 +835,6 @@ function updateCapacity() {
     }
   }
   descriptions.hidden = !availableFormats;
-  const tables = form.elements.banquet_tables;
-  const round = [...tables.options].find(option => option.value === 'Round tables');
-  const roundMax = roundLimit();
-  round.disabled = guests !== null && guests > roundMax;
-  round.textContent = round.disabled ? 'Round tables — Must be ' + roundMax + ' guests or fewer' : 'Round tables';
-  if (round.disabled && tables.value === round.value) tables.value = '';
   const ack = form.elements.lounge_ack;
   ack.disabled = !acknowledge;
   if (!acknowledge) ack.checked = false;
@@ -869,15 +854,14 @@ function updateLayout(state) {
   const status = document.querySelector('#layout-status');
   const media = document.querySelector('#layout-media');
   const selected = layout.value;
-  const ready = guests !== null && (format || type === 'Arts & Education') &&
+  const ready = guests !== null && Boolean(format) &&
     !capacityError(state, false);
   const eligible = new Map();
   if (available && ready) {
     for (const row of config.layouts) {
       if (row.event_types.includes(type) && row.formats.includes(format) &&
           guests >= row.min_guests && guests <= row.max_guests &&
-          (format !== 'Banquet Style' || row.table_shape === value('banquet_tables')) &&
-          (row.table_shape !== 'Round tables' || Boolean(row.sweetheart) === (value('sweetheart') === 'Yes'))) {
+          (row.sweetheart === null || row.sweetheart === (value('sweetheart') === 'Yes'))) {
         eligible.set(row.id, row);
       }
     }
@@ -885,7 +869,7 @@ function updateLayout(state) {
   layout.replaceChildren(new Option('Choose', ''));
   media.replaceChildren();
   for (const row of eligible.values()) {
-    const title = row.name + ' · up to ' + row.max_guests + ' guests';
+    const title = row.name;
     layout.add(new Option(title, row.id));
     const card = document.createElement('article');
     const heading = document.createElement('h3');
@@ -912,17 +896,16 @@ function updateLayout(state) {
       preview.onclick = () => showPlan(row.preview_url, row.name);
       card.append(preview);
     }
+    card.hidden = row.id !== selected;
     media.append(card);
   }
   const cocktail = format === 'Cocktail style';
-  if (!cocktail) layout.add(new Option(custom, custom));
+  if (!cocktail || !eligible.size || conditionValue('full_wedding') === 'Yes') layout.add(new Option(custom, custom));
   const terraceSelected = cocktail && (value('terrace_confirm') || value('terrace_custom'));
-  layout.value = available && !terraceSelected && ((!cocktail && selected === custom) || eligible.has(selected)) ? selected : '';
+  layout.value = available && !terraceSelected && (selected === custom || eligible.has(selected)) ? selected : '';
+  layout.required = available && !terraceSelected;
+  layout.labels[0].textContent = layout.required ? 'Choose a floor plan *' : 'Choose a floor plan';
   status.hidden = !available || eligible.size > 0 || cocktail;
-  if (cocktail && eligible.size === 0) {
-    layout.disabled = true;
-    layout.closest('.field').hidden = true;
-  }
   status.textContent = ready
     ? 'No floor plans are available for these event details yet.'
     : 'Enter the guest count and complete any event format question to see available floor plans.';
@@ -946,6 +929,7 @@ function update() {
     updateCateringChoices(group.dataset.key);
   }
   updateLayout(updateCapacity());
+  updateCateringChoices('banquet_service');
   const ceremony = value('ceremony_layout');
   showNotice('ceremony-notice', ceremony === 'Request outdoor ceremony' ? config.outdoor :
     ceremony === custom ? config.custom : '');
@@ -1011,8 +995,11 @@ function openStep(index, focus = true) {
 }
 
 function validate(panel) {
-  return [...panel.querySelectorAll('input, select, textarea')].every(input =>
-    input.disabled || input.reportValidity());
+  return [...panel.querySelectorAll('input, select, textarea')].every(input => {
+    if (input.disabled) return true;
+    input.setCustomValidity(input.required && !input.value.trim() ? 'Complete this field to continue.' : '');
+    return input.reportValidity();
+  });
 }
 
 function menuIssue(panel) {
@@ -1048,6 +1035,7 @@ function validateStep() {
 
 form.addEventListener('input', event => {
   const changed = event.target;
+  changed.setCustomValidity('');
   if (changed.name === 'terrace_confirm' && changed.checked) {
     form.elements.terrace_custom.checked = false;
     layout.value = '';
@@ -1109,11 +1097,14 @@ class FormHandler(BaseHTTPRequestHandler):
         body = f"""<!doctype html><html lang="en"><meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>Atmosfera | Event details</title><style>
-        body{{background:#f5f2eb;color:#282921;font:1rem system-ui;margin:0}}
-        main{{max-width:44rem;margin:auto;padding:2rem 1rem 4rem}}
-        header{{font-family:Georgia,serif;font-size:1.3rem;letter-spacing:.08em}}
-        h1{{font:clamp(2rem,7vw,3.5rem) Georgia,serif;margin-bottom:.3em}}
-        fieldset{{background:#fffdf8;border:1px solid #ccc4b7;border-radius:.6rem;margin:1.5rem 0;padding:1rem;min-width:0}}
+        body{{background:#f8f7f3;color:#252420;font:1rem/1.55 system-ui,sans-serif;margin:0}}
+        main{{max-width:58rem;margin:auto;padding:2rem clamp(1rem,4vw,3rem) 4rem}}
+        header{{font-family:Georgia,serif;font-size:1.4rem;letter-spacing:.12em;border-bottom:1px solid #d6d0c4;padding-bottom:1.4rem}}
+        h1{{font:clamp(2.3rem,7vw,4.2rem)/1.05 Georgia,serif;letter-spacing:-.035em;margin:.35em 0 .2em}}
+        .required-note{{color:#605b50;font-size:.9rem;margin:.5rem 0 1.4rem}}
+        fieldset{{background:#fffdfa;border:1px solid #d6d0c4;border-radius:.45rem;margin:1.5rem 0;padding:clamp(1rem,4vw,2.25rem);min-width:0}}
+        .step h2.group{{margin:1.75rem 0 1rem;padding:.72rem 0 .5rem;border-top:1px solid #d6d0c4;font-size:.85rem;letter-spacing:.16em;text-transform:uppercase;color:#635842}}
+        .step img{{width:100%;max-height:19rem;object-fit:cover}}
         legend{{font-weight:650;background:#fffdf8;padding:0 .4rem}}
         .step[hidden],.field[hidden],nav [hidden]{{display:none}}
         .step > legend{{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
@@ -1124,14 +1115,15 @@ class FormHandler(BaseHTTPRequestHandler):
         small{{display:block;margin:.25rem 0;color:#535448;line-height:1.45}}
         .contact-row{{display:grid;grid-template-columns:1fr 1fr;gap:1rem}}
         @media(max-width:440px){{.contact-row{{grid-template-columns:1fr;gap:0}}}}
-        input,textarea,select{{display:block;box-sizing:border-box;width:100%;font:inherit;padding:.6rem;margin-top:.3rem;border:1px solid #847e72;border-radius:.3rem;background:white;color:inherit}}
+        input,textarea,select{{display:block;box-sizing:border-box;width:100%;font:inherit;padding:.72rem .85rem;margin-top:.35rem;border:1px solid #aea797;border-radius:.28rem;background:white;color:inherit}}
+        :focus-visible{{outline:2px solid #796a4e;outline-offset:3px}}
         .check{{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}}
         .check input{{width:1.1rem;height:1.1rem;order:-1;margin:0;accent-color:#303f32}}
         .check small{{flex-basis:100%;padding-left:1.7rem}}
         .notice{{border-left:4px solid #995719;background:#faebd6;padding:1rem;border-radius:.25rem}}
         #progress{{font-size:.9rem;margin:1.5rem 0 0;color:#535448}}
         img{{display:block;max-width:100%;max-height:22rem;border-radius:.35rem;margin-bottom:.5rem}}
-        #layout-media{{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:1rem}}
+        #layout-media{{max-width:36rem}}
         #layout-media article,#review-answers section{{background:#fffdf8;padding:1rem;border:1px solid #ccc4b7;border-radius:.5rem;margin-bottom:1rem}}
         #plan-lightbox{{box-sizing:border-box;width:min(96vw,68rem);max-height:94vh;border:1px solid #ccc4b7;border-radius:.6rem;padding:1rem;background:#fffdf8;color:inherit}}
         #plan-lightbox::backdrop{{background:#181a17c9}}
@@ -1142,8 +1134,8 @@ class FormHandler(BaseHTTPRequestHandler):
         #plan-image-frame.zoomed img{{width:150%;min-width:60rem;max-width:none;max-height:none}}
         #review-answers h2{{display:inline-block;margin:0 .7rem 0 0;font-size:1.15rem}}
         nav{{display:flex;flex-wrap:wrap;gap:.6rem}}
-        button{{background:#303f32;color:white;border:0;border-radius:.3rem;padding:.8rem 1rem;font:inherit;cursor:pointer}}
-        .secondary,#back{{background:#e5e6db;color:#282921}}
+        button{{background:#383328;color:white;border:1px solid transparent;border-radius:.3rem;padding:.72rem 1.15rem;font:inherit;cursor:pointer}}
+        .secondary,#back{{background:#f1eee6;color:#302b23;border-color:#cac2b2}}
         dd{{margin:0 0 .9rem;overflow-wrap:anywhere}}dt{{font-weight:650}}pre{{white-space:pre-wrap;overflow-wrap:anywhere}}
         </style><main><header>Atmosfera</header>{content}</main></html>""".encode()
         self.send_response(status)
