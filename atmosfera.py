@@ -55,10 +55,10 @@ APPETIZERS = (
 BUFFET_ENTREES = (
     "Beef · pepper steak", "Beef · beef stew", "Beef · skirt steak", "Beef · oxtails",
     "Beef · grilled ribeye", "Chicken · Parmesan", "Chicken · Francese",
-    "Chicken · lemon chicken", "Chicken · cordon bleu", "Chicken · stewed chicken",
+    "Chicken · lemon chicken", "Chicken · cordon bleu", 
     "Chicken · teriyaki", "Chicken · fried chicken chunks", "Chicken · baked chicken",
     "Chicken · BBQ thighs", "Pork · pernil (roast pork)", "Pork · BBQ ribs",
-    "Pork · stewed ribs", "Pork · fried pork chops", "Pork · stewed pork chops",
+    "Pork · fried pork chops", 
     "Pork · sautéed pork chops", "Seafood · garlic shrimp", "Seafood · pan-seared salmon",
     "Seafood · branzino", "Seafood · grilled sea bass", "Seafood · octopus salad",
     "Seafood · shrimp ceviche",
@@ -86,11 +86,14 @@ BAR_PACKAGES = {
     "Classic": "$45.00/adult · Two signature cocktails, house wine and standard spirits",
     "Indulgence": "$59.00/adult · Three signature cocktails, house wine and expanded spirits",
     "Extravagance": "$79.00/adult · Up to five signature cocktails, house wine and premium spirits",
+    "Cash bar": "Standard cocktails, wines and spirits are available. The bar spend minimum is $1,000, or $1,500 on Saturdays. The client pays the minimum upfront and it is nonrefundable.",
 }
+DINING_PLAN_NOTICE = "This is an example; final configuration will be determined by Atmosfera's team depending on your final guest count."
+TIME_SLOTS = tuple(f"{hour:02}:{minute:02}" for hour in range(24) for minute in (0, 30))
 COCKTAIL_PACKAGES = ("Classic", "Indulgence", "Extravagance")
 BYOB_NOTICE = "BYOB is subject to approval, and only soft drinks, beer & wine are permitted. Please include what you wish to bring, and your coordinator will follow up."
 BANQUET = {"event_format": ("Banquet Style",)}
-CEREMONY_SELECTIONS = ("Confirm my selection", "Request outdoor ceremony", "Request custom layout")
+CEREMONY_SELECTIONS = ("Approve standard arrangement", "Request outdoor ceremony", "Request custom layout")
 CUSTOM_LAYOUT = "we will do our best to arrange for a custom layout. Additional fees may apply. Your coordinator will reach out to discuss options"
 OUTDOOR = "Please note that outdoor ceremonies are weather dependent and may not be suitable for all events. Your coordinator will reach out to discuss best options"
 ADD_ON_NOTICE = "We'll do our best to accommodate all requests and use our best judgement on how to stage the room; your coordinator will reach out if there are any issues with your request."
@@ -183,6 +186,7 @@ IN_HOUSE_MENUS = [
     question("plant_based_request", "Would you like to request any plant-based substitutes?", "check", when=DINNER),
     question("plant_based_choices", "Plant-based substitutes · choose up to three", "dropdown_multi", when={"plant_based_request": ("Yes",)}, options=PLANT_BASED, count=3, help_text="A coordinator will reach out to discuss further."),
     question("dinner_dessert", "Dinner dessert · choose one", "choice", when=DINNER, options=("Coconut flan", "Fried red velvet Oreos", "Guava & cheese empanadas", "Chocolate chip cookies", "Lava cake", "Cheesecake", "Cheesecake (vegan option)")),
+    question("add_passed", "Add an in-house passed appetizer package", "check", when={"food_provider": ("In-House",), "event_format": ("Lounge dining", "Banquet Style")}, help_text="Includes food. Choose four appetizers below."),
     question("hot_appetizers", "Hot appetizers · choose four", "multi", when={"in_house_appetizers": ("Yes",)}, options=APPETIZERS, count=4),
     question("menu_confirmation", "Menu confirmation", "notice", when={"in_house_menu": ("Yes",)}, help_text=MENU_CONFIRMATION),
 ]
@@ -243,19 +247,21 @@ QUESTIONS = {
         question("cocktail_passed", "Passed appetizers", "check", when={"food_selected": ("Yes",), "event_format": ("Cocktail style",)}),
         question("lounge_service", "Service style", "fixed", when={"food_selected": ("Yes",), "event_format": ("Lounge dining",)}, options=("Buffet style",)),
         question("banquet_service", "Select service style", "choice", when={"food_selected": ("Yes",), "event_format": ("Banquet Style",)}, options=("Buffet style", "Family style", "Plated service")),
-        question("add_grazing", "Add a grazing table", "check", when={"food_selected": ("Yes",), "event_format": ("Lounge dining", "Banquet Style")}, help_text=ADD_ON_FOOD),
-        question("add_passed", "Add passed appetizers", "check", when={"food_selected": ("Yes",), "event_format": ("Lounge dining", "Banquet Style")}, help_text=ADD_ON_FOOD),
-        question("grazing_size", "In-house grazing table size", "choice", when={"in_house_grazing": ("Yes",)}, options=GRAZING_SIZES),
-        question("grazing_dietary", GRAZING_DIETARY, "long", when={"in_house_grazing": ("Yes",)}),
         question("catering_company", "Catering company name", when={"external_food": ("Yes",)}),
         question("caterer_phone", "Caterer phone number", "tel", when={"external_food": ("Yes",)}),
         question("caterer_email", "Caterer email address", "email", when={"external_food": ("Yes",)}),
         question("caterer_menu", "Menu you ordered", "long", when={"external_food": ("Yes",)}),
         question("dropoff_menu_limit", "Drop-off buffet limits", "notice", when={"vendor_dropoff": ("Yes",)}, help_text="Buffet options are limited. A maximum of 8 hot options is possible."),
         *IN_HOUSE_MENUS,
-        question("extra_food_requested", "Are you planning to have any additional food to be provided or delivered for your event from another vendor? Cocktail bites? Desserts? Late night food?", "check", when={"outside_food_allowed": ("Yes",)}),
+        question("extra_food_requested", "Are you planning to have any additional food to be provided or delivered for your event from another vendor? Cocktail bites? Desserts? Late night food?", "binary", when={"outside_food_allowed": ("Yes",)}),
         question("extra_food", "List the additional food and vendors", "long", when={"extra_food_requested": ("Yes",)}),
         question("extra_food_fee", "Outside catering fees", "notice", when={"extra_food_requested": ("Yes",), "food_provider": ("In-House",)}, help_text="Additional fees may apply for outside catering if your package only includes in-house catering."),
+        question("add_grazing", "Add a grazing table", "check", when={"food_selected": ("Yes",), "event_format": ("Lounge dining", "Banquet Style")}, help_text=ADD_ON_FOOD),
+        question("grazing_size", "In-house grazing table size", "choice", when={"in_house_grazing": ("Yes",)}, options=GRAZING_SIZES),
+        question("grazing_dietary", GRAZING_DIETARY, "long", when={"in_house_grazing": ("Yes",)}),
+        question("passing_included", "Add passing service", "fixed_check", when={"in_house_appetizers": ("Yes",)}, help_text="Selected automatically with your in-house appetizer package."),
+        question("passing_service", "Add passing service", "check", when={"standard_catering": ("Yes",), "in_house_appetizers": ("No",)}, help_text="Staff pass appetizers you provide. This service does not include food."),
+        question("passing_fee", "Passing service fee", "notice", when={"passing_service": ("Yes",), "outside_passing": ("Yes",)}, help_text="An additional fee applies for passing service without in-house catering."),
         question("cake_cutting", "Add cake cutting", "check", when={"standard_catering": ("Yes",)}, help_text="our staff will cut, plate and serve your cake to your guests. Subject to an additional fee if not already part of your package"),
     ],
     "Linens & Tableware": [
@@ -276,7 +282,7 @@ QUESTIONS = {
     ],
     "Beverage experience": [
         question("alcohol", "Will alcohol be served?", "yes_no"),
-        question("bar_package", "Open bar package", "choice", when={"alcohol": ("Yes",)}, options=tuple(BAR_PACKAGES), help_text="4 hours of bar service. Alcohol packages apply to every adult guest."),
+        question("bar_package", "Bar option", "choice", when={"alcohol": ("Yes",)}, options=tuple(BAR_PACKAGES), help_text="Open bar packages include 4 hours of service and apply to every adult guest."),
         *(question(f"bar_package_info_{index}", name, "notice", when={"bar_package": (name,)}, help_text=description)
           for index, (name, description) in enumerate(BAR_PACKAGES.items()) if description),
         question("cocktail_requests", "Which signature cocktails would you like?", "long", when={"bar_package": COCKTAIL_PACKAGES}, help_text="List the cocktail names you’d like for your package."),
@@ -361,6 +367,7 @@ def catering_conditions(answers):
         "using_linens": "Yes" if automatic_linens or answers.get("linens") == "Yes" else "No",
         "in_house_buffet": "Yes" if buffet else "No",
         "in_house_dinner": "Yes" if dinner else "No",
+        "outside_passing": "No" if in_house else "Yes",
         "in_house_appetizers": "Yes" if appetizers else "No",
         "in_house_menu": "Yes" if buffet or dinner or appetizers else "No",
         "food_selected": "Yes" if provider and not arts else "No",
@@ -379,7 +386,7 @@ REQUIRED_FIELDS = {
     "reception_format", "corporate_format", "sweetheart", "arts_setup", "lounge_ack",
     "vendor_service", "arts_food", "banquet_service", "catering_company",
     "caterer_phone", "caterer_email", "caterer_menu", "grazing_size",
-    "buffet_side", "buffet_pasta", "buffet_rice", "buffet_salad", "dinner_dessert", "extra_food",
+    "buffet_side", "buffet_pasta", "buffet_rice", "buffet_salad", "dinner_dessert", "extra_food_requested", "extra_food",
     "linens", "linens_ack", "linen_color", "linen_custom", "napkin_color", "napkin_custom",
     "bar_package", "cocktail_requests", "byob_details",
     "other_vendor_details", *(f"vendor_{key}_contact" for key, _ in VENDOR_ROLES),
@@ -472,7 +479,7 @@ def collect(form):
                 value = "Yes"
             else:
                 value = form.get(key, [""])[0].strip()
-            options = {"yes_no": ("Yes", "No"), "check": ("Yes",)}.get(kind, field["options"])
+            options = {"yes_no": ("Yes", "No"), "binary": ("Yes", "No"), "check": ("Yes",), "time": TIME_SLOTS}.get(kind, field["options"])
             options = catering_options(key, options, accepted)
             if len(value) > 3000 or (value and options and value not in options):
                 raise ValueError("Please check your answers and try again.")
@@ -562,7 +569,7 @@ def render_form():
                 fields.append('<div class="contact-row">')
             if key == "ceremony_layout" and INDOOR_CEREMONY_PHOTO:
                 photo = escape(media_url(INDOOR_CEREMONY_PHOTO), quote=True)
-                fields.append(f'<div data-when="{conditions}"><img src="{photo}" alt="Standard indoor ceremony setup"></div>')
+                fields.append(f'<figure data-when="{conditions}"><img src="{photo}" alt="Chairs arranged in rows for an indoor ceremony"><figcaption>Standard indoor ceremony arrangement</figcaption></figure>')
             if key == "terrace_setup":
                 photo = Path(__file__).with_name("media") / TERRACE_COCKTAIL_PHOTO
                 if photo.is_file():
@@ -595,7 +602,16 @@ def render_form():
                     help_text = f'<p class="notice">{escape(field["help"])}</p>'
                 fields.append(f'<fieldset class="field menu-options" data-key="{key}" data-when="{conditions}" data-count="{field["count"]}" data-min="{minimum}" aria-describedby="{key}-status"><legend>{escape(label)}</legend><small id="{key}-status" aria-live="polite"></small>{choices}{help_text}</fieldset>')
                 continue
-            if kind in ("yes_no", "choice", "layout"):
+            if kind == "binary":
+                fields.append(f'<fieldset class="field binary" data-key="{key}" data-when="{conditions}"><legend>{escape(label)} *</legend><label><input required type="radio" name="{key}" value="Yes"> Yes</label><label><input required type="radio" name="{key}" value="No"> No</label></fieldset>')
+                continue
+            if kind == "time":
+                choices = "".join(
+                    f'<option value="{slot}">{int(slot[:2]) % 12 or 12}:{slot[3:]} {"AM" if int(slot[:2]) < 12 else "PM"}</option>'
+                    for slot in TIME_SLOTS
+                )
+                control = f'<select name="{key}" id="{key}"><option value="">Choose a time</option>{choices}</select>'
+            elif kind in ("yes_no", "choice", "layout"):
                 options = ("Yes", "No") if kind == "yes_no" else field["options"]
                 choices = "".join(f'<option value="{escape(value, quote=True)}">{escape(value)}</option>' for value in options)
                 control = f'<select name="{key}" id="{key}"><option value="">Choose</option>{choices}</select>'
@@ -622,7 +638,7 @@ def render_form():
             if key == "phone":
                 fields.append('</div>')
             if key == "alcohol":
-                fields.append('<p><a href="https://www.atmosfera.nyc/bar" target="_blank" rel="noopener">View Atmosfera bar information (opens in a new tab)</a></p>')
+                fields.append('<p><button type="button" class="secondary" id="bar-info">More about bar service</button></p>')
             if key == "guests":
                 fields.append('<p id="billing-notice" class="notice" hidden aria-live="polite"></p>')
             if key == "corporate_format":
@@ -646,6 +662,7 @@ def render_form():
         capacity=CAPACITY, format_keys=FORMAT_KEYS, descriptions=FORMAT_DESCRIPTIONS,
         seated_notice=SEATING_NOTICE, lounge_notice=LOUNGE_NOTICE,
         arts_grazing=ARTS_GRAZING, arts_dropoff=ARTS_DROP_OFF,
+        dining_plan_notice=DINING_PLAN_NOTICE,
     )).replace("<", "\\u003c")
     local_note = "" if RENDER_URL or PUBLIC_ORIGIN else "<p>Local test form. Use sample answers.</p>"
     return f"""<p id="progress" aria-live="polite"></p>
@@ -669,7 +686,20 @@ def render_form():
         <button type="button" id="plan-zoom" class="secondary" aria-pressed="false">Zoom in</button>
         <form method="dialog"><button autofocus>Close</button></form>
       </div>
+      <p id="plan-caption" hidden></p>
       <div id="plan-image-frame"><img id="plan-image" alt=""></div>
+    </dialog>
+    <dialog id="bar-summary" aria-labelledby="bar-summary-title">
+      <div class="lightbox-header">
+        <h2 id="bar-summary-title">Bar service at Atmosfera</h2>
+        <form method="dialog"><button autofocus>Close</button></form>
+      </div>
+      <ul>
+        <li>Open bar packages include four hours of service with Atmosfera’s bartenders. The bar closes 30 minutes before the event ends, with last call 15 minutes before closing.</li>
+        <li>Popular cocktails include margaritas, palomas, espresso martinis, and old fashioneds. Ask your coordinator about custom requests.</li>
+        <li>{escape(BAR_PACKAGES["Cash bar"])}</li>
+        <li>Only Atmosfera staff serve from the bar. Shots and straight pours are unavailable. Outside beverages require approval.</li>
+      </ul>
     </dialog>
     <script type="application/json" id="form-config">{config}</script><script>{FORM_SCRIPT}</script>"""
 
@@ -707,10 +737,13 @@ function setPlanZoom(zoomed) {
   planFrame.scrollTo(0, 0);
 }
 
-function showPlan(src, title) {
+function showPlan(src, title, caption = '') {
   document.querySelector('#plan-lightbox-title').textContent = title;
   planImage.src = src;
   planImage.alt = title;
+  const captionNode = document.querySelector('#plan-caption');
+  captionNode.textContent = caption;
+  captionNode.hidden = !caption;
   setPlanZoom(false);
   lightbox.showModal();
 }
@@ -721,12 +754,14 @@ lightbox.onclick = event => {
 };
 const generalPlan = document.querySelector('#general-plan');
 generalPlan.onclick = () => showPlan(generalPlan.dataset.preview, 'General venue floor plan');
+document.querySelector('#bar-info').onclick = () => document.querySelector('#bar-summary').showModal();
 const capacity = config.capacity;
 const venueIndex = steps.findIndex(panel => panel.dataset.title === 'Venue Layout');
 const cateringIndex = steps.findIndex(panel => panel.dataset.title === 'Catering');
 
 function value(key) {
   const input = form.elements[key];
+  if (input instanceof RadioNodeList) return [...input].find(option => !option.disabled && option.checked)?.value || '';
   if (input.hasAttribute('data-fixed')) return input.closest('.field').hidden ? '' : input.value;
   if (input.disabled || (input.type === 'checkbox' && !input.checked)) return '';
   return input.value.trim();
@@ -757,6 +792,7 @@ function conditionValue(key) {
     using_linens: automaticLinens || value('linens') === 'Yes' ? 'Yes' : 'No',
     in_house_buffet: buffet ? 'Yes' : 'No',
     in_house_dinner: dinner ? 'Yes' : 'No',
+    outside_passing: inHouse ? 'No' : 'Yes',
     in_house_appetizers: appetizers ? 'Yes' : 'No',
     in_house_menu: buffet || dinner || appetizers ? 'Yes' : 'No',
     food_selected: provider && type !== 'Arts & Education' ? 'Yes' : 'No',
@@ -887,13 +923,20 @@ function updateLayout(state) {
       caption.textContent = row.example;
       card.append(caption);
     }
-    if (row.preview_url) {
+    const diningNotice = ['Lounge dining', 'Banquet Style'].includes(format) ? config.dining_plan_notice : '';
+    if (diningNotice) {
+      const note = document.createElement('small');
+      note.textContent = diningNotice;
+      card.append(note);
+    }
+    const previewSource = row.preview_url || (diningNotice ? row.photo_url : '');
+    if (previewSource) {
       const preview = document.createElement('button');
       preview.type = 'button';
       preview.className = 'secondary';
-      preview.textContent = 'View floor plan';
+      preview.textContent = row.preview_url ? 'View floor plan' : 'View layout example';
       preview.setAttribute('aria-label', 'View floor plan: ' + row.name);
-      preview.onclick = () => showPlan(row.preview_url, row.name);
+      preview.onclick = () => showPlan(previewSource, row.name, diningNotice);
       card.append(preview);
     }
     card.hidden = row.id !== selected;
@@ -959,7 +1002,7 @@ function renderReview() {
       if (!selections) continue;
       const term = document.createElement('dt');
       const detail = document.createElement('dd');
-      term.textContent = field.querySelector(field.dataset.count ? 'legend' : 'label').textContent;
+      term.textContent = field.querySelector('legend, label').textContent.replace(/ \\*$/, '');
       detail.textContent = key === 'layout' ? layout.selectedOptions[0].textContent : selections;
       list.append(term, detail);
     }
@@ -1048,7 +1091,7 @@ form.addEventListener('input', event => {
     form.elements.terrace_confirm.checked = false;
     form.elements.terrace_custom.checked = false;
   }
-  if (event.target.matches('select, input[type="number"], input[type="checkbox"]')) {
+  if (event.target.matches('select, input[type="number"], input[type="checkbox"], input[type="radio"]')) {
     update();
     showStepError(step, '');
   }
@@ -1125,8 +1168,12 @@ class FormHandler(BaseHTTPRequestHandler):
         img{{display:block;max-width:100%;max-height:22rem;border-radius:.35rem;margin-bottom:.5rem}}
         #layout-media{{max-width:36rem}}
         #layout-media article,#review-answers section{{background:#fffdf8;padding:1rem;border:1px solid #ccc4b7;border-radius:.5rem;margin-bottom:1rem}}
-        #plan-lightbox{{box-sizing:border-box;width:min(96vw,68rem);max-height:94vh;border:1px solid #ccc4b7;border-radius:.6rem;padding:1rem;background:#fffdf8;color:inherit}}
-        #plan-lightbox::backdrop{{background:#181a17c9}}
+        #plan-lightbox,#bar-summary{{box-sizing:border-box;width:min(96vw,68rem);max-height:94vh;border:1px solid #ccc4b7;border-radius:.6rem;padding:1rem;background:#fffdf8;color:inherit}}
+        #bar-summary{{max-width:36rem}}
+        #plan-lightbox::backdrop,#bar-summary::backdrop{{background:#181a17c9}}
+        figure{{margin:0 0 1rem}} figcaption{{color:#605b50;font-size:.9rem}}
+        .binary{{padding:.65rem 1rem}} .binary label{{display:inline-flex;align-items:center;gap:.35rem;margin-right:1.4rem}}
+        .binary input{{width:auto;margin:0}}
         .lightbox-header{{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin-bottom:.75rem}}
         .lightbox-header h2{{flex:1 1 12rem;margin:0;font-size:1.25rem}}
         #plan-image-frame{{max-height:72vh;overflow:auto;background:white}}
