@@ -138,8 +138,7 @@ def banquet_layout(id_, name, minimum, maximum, *, pdf="", photo="", shape="Rect
 
 LAYOUTS = [
     layout_option("indoor-cocktail", "Indoor cocktail setup", "Cocktail style", 1, 100, photo="indoor-cocktail.jpg"),
-    layout_option("lounge-1", "Lounge dining setup 1", "Lounge dining", 1, 75, photo="lounge-dining.jpg"),
-    layout_option("lounge-2", "Lounge dining setup 2", "Lounge dining", 1, 75, photo="lounge-dining-2.jpg"),
+    layout_option("lounge-1", "Lounge dining setup", "Lounge dining", 1, 75, photo="lounge-dining.jpg"),
     layout_option("seminar", "Standard seminar setup", "Seminar", 1, 99, photo="indoor-ceremony.jpg", example="Example of seated rows."),
     banquet_layout("single-row", "Single row", 1, 23, pdf="Banquet-24.pdf", photo="banquet-24.jpg", example="Example of a single-row setup."),
     banquet_layout("round", "Round tables", 24, 60, pdf="Banquet-60-round.pdf", photo="banquet-round-example.jpg", shape="Round tables", sweetheart=False),
@@ -176,6 +175,7 @@ ADD_ONS = (
     ("cake_stand", "Add a cake stand"),
     ("vendor_area", "Assign area for vendor cart or photo booth"),
 )
+TERRACE_DESCRIPTION = "This is our standard cocktail style setup on the terrace. Guest access to the terrace is included with your reservation, weather permitting. The terrace closes at 10pm on weekdays and 11pm on weekends."
 BUFFET = {"in_house_buffet": ("Yes",)}
 DINNER = {"in_house_dinner": ("Yes",)}
 IN_HOUSE_MENUS = [
@@ -194,7 +194,7 @@ IN_HOUSE_MENUS = [
     question("plant_based_request", "Would you like to request any plant-based substitutes?", "check", when=DINNER),
     question("plant_based_choices", "Plant-based substitutes · choose up to three", "dropdown_multi", when={"plant_based_request": ("Yes",)}, options=PLANT_BASED, count=3, help_text="A coordinator will reach out to discuss further."),
     question("dinner_dessert", "Dinner dessert · choose one", "choice", when=DINNER, options=("Coconut flan", "Fried red velvet Oreos", "Guava & cheese empanadas", "Chocolate chip cookies", "Lava cake", "Cheesecake", "Cheesecake (vegan option)")),
-    question("add_passed", "Add an in-house passed appetizer package", "check", when={"food_provider": ("In-House",), "event_format": ("Lounge dining", "Banquet Style")}, help_text="Includes food. Choose four appetizers below."),
+    question("add_passed", "Add an in-house passed appetizer package", "check", when={"food_provider": ("In-House",), "event_format": ("Lounge dining", "Banquet Style"), "corporate_food_addons": ("No",)}, help_text="Includes food. Choose four appetizers below."),
     question("hot_appetizers", "Hot appetizers · choose four", "multi", when={"in_house_hot_menu": ("Yes",)}, options=APPETIZERS, count=4),
     question("menu_confirmation", "Menu confirmation", "notice", when={"in_house_menu": ("Yes",)}, help_text=MENU_CONFIRMATION),
 ]
@@ -221,7 +221,7 @@ QUESTIONS = {
         question("ceremony_heading", "Ceremony", "group", when=CEREMONY),
         question("ceremony_layout", "Select ceremony layout", "choice", when=CEREMONY, options=CEREMONY_SELECTIONS),
         question("cocktail_hour_heading", "Cocktail Hour", "group", when=CEREMONY_AND_RECEPTION),
-        question("terrace_setup", "Terrace setup", "notice", help_text="This is our standard cocktail style setup on the terrace. Guest access to the terrace is included with your reservation, weather permitting. The terrace closes at 10pm on weekdays and 11pm on weekends"),
+        question("terrace_setup", "Terrace setup", "notice", when=CEREMONY_AND_RECEPTION, help_text=TERRACE_DESCRIPTION),
         question("cocktail_weather", "Terrace weather plan", "notice", when=CEREMONY_AND_RECEPTION, help_text="Cocktail hour on the terrace is contingent on the weather. If weather doesn’t cooperate, we may move cocktail hour inside by the main bar while our team flips the room, or arrange an outdoor pavilion rental."),
         question("cocktail_hour_confirm", "Confirm the terrace plan for cocktail hour, weather permitting", "check", when=CEREMONY_AND_RECEPTION),
         question("pavilion", "Inquire about outdoor pavilion", "check", when=CEREMONY_AND_RECEPTION),
@@ -231,21 +231,30 @@ QUESTIONS = {
         question("wedding_format", "Event format", "choice", when={"type": ("Wedding",), "wedding_type": ("Reception only",)}, options=FORMATS),
         question("reception_format", "Reception format", "choice", when=CEREMONY_AND_RECEPTION, options=FORMATS),
         question("corporate_format", "Event format", "choice", when={"type": ("Corporate",)}, options=(*FORMATS, "Seminar")),
+        question("arts_setup", "Please describe how you will need the room setup. Please note that tables & seating are limited for this event format", "long", when={"type": ("Arts & Education",)}),
+        question("terrace_setup_other", "Terrace setup", "notice", when={"full_wedding": ("No",)}, help_text=TERRACE_DESCRIPTION),
         question("sweetheart", "Would you like a sweetheart table?", "yes_no", when={**RECEPTION, "seated_reception": ("Yes",)}, help_text="A separate 3' table for the couple."),
         question("lounge_ack", "I acknowledge this", "check"),
-        question("arts_setup", "Please describe how you will need the room setup. Please note that tables & seating are limited for this event format", "long", when={"type": ("Arts & Education",)}),
         question("terrace_confirm", "Confirm standard terrace setup", "check", when={**COCKTAIL_LAYOUT, "full_wedding": ("No",)}),
         question("terrace_custom", "Request custom layout", "check", when={**COCKTAIL_LAYOUT, "full_wedding": ("No",)}),
         question("terrace_custom_info", "Custom terrace layout", "notice", when={"terrace_custom": ("Yes",)}, help_text=CUSTOM_LAYOUT),
         question("layout", "Choose a floor plan", "layout"),
         question("bridal_loft_included", "Bridal Loft", "fixed_check", when={"type": ("Wedding",)}, help_text=f"Included with your wedding package. {BRIDAL_LOFT_NOTICE}"),
         question("bridal_loft_addon", "Bridal Loft · $195 additional charge", "check", when={"type": ("Private Celebration",)}, help_text=BRIDAL_LOFT_NOTICE),
-        *(question(key, label, "check", when={"ceremony_only": ("No",)} if key in ("cake_stand", "dessert_table") else None) for key, label in ADD_ONS),
+        *(question(key, label, "check", when={
+            **({"ceremony_only": ("No",)} if key in ("cake_stand", "dessert_table") else {}),
+            **({"arts_event": ("No",)} if key in ("gift_table", "cake_stand", "dessert_table") else {}),
+        }) for key, label in ADD_ONS),
+        question("additional_tables", "Request additional tables", "check", when={"type": ("Arts & Education",)}),
+        question("table_count_heading", "How many additional tables will you need?", "group", when={"additional_tables": ("Yes",)}),
+        question("rectangular_table_count", "6' rectangular tables", "number", when={"additional_tables": ("Yes",)}),
+        question("round_table_count", "3' round tables", "number", when={"additional_tables": ("Yes",)}),
     ],
     "Catering": [
         question("ceremony_catering_notice", "Ceremony-only catering", "notice", when={"ceremony_only": ("Yes",)}, help_text="For ceremony-only bookings, Atmosfera’s grazing table is the only catering option we offer. You can also tell us about any additional food you plan to bring."),
         question("ceremony_grazing", "Add an Atmosfera grazing table", "check", when={"ceremony_only": ("Yes",)}),
-        question("food_provider", "Food provided by", "choice", when={"standard_catering": ("Yes",)}, options=("In-House", "Other vendor")),
+        question("corporate_catering", "Are you expecting to have any catering?", "yes_no", when={"type": ("Corporate",)}),
+        question("food_provider", "Food provided by", "choice", when={"select_food_provider": ("Yes",)}, options=("In-House", "Other vendor")),
         question("vendor_service", "How will your vendor provide food?", "choice", when={"food_provider": ("Other vendor",)}, options=("Drop-off catering", "On-site chef")),
         question("dropoff_policy", "Drop-off catering", "notice", when={"vendor_service": ("Drop-off catering",)}, help_text=DROP_OFF_POLICY),
         question("on_site_policy", "Caterer guidelines", "guidelines", when={"vendor_service": ("On-site chef",)}, help_text=ON_SITE_POLICY, download=CATERER_GUIDELINES),
@@ -254,10 +263,12 @@ QUESTIONS = {
         question("arts_dropoff_policy", "Arts & Education drop-off catering", "notice", when={"arts_food": (ARTS_DROP_OFF,)}, help_text=ARTS_DROP_OFF_POLICY),
         question("cocktail_service", "Select service style (choose any that apply)", "group", when={"food_selected": ("Yes",), "event_format": ("Cocktail style",)}),
         question("cocktail_grazing", "Grazing Table", "check", when={"food_selected": ("Yes",), "event_format": ("Cocktail style",), "vendor_dropoff": ("No",)}),
-        question("cocktail_hot", "Hot food station", "check", when={"food_selected": ("Yes",), "event_format": ("Cocktail style",)}),
-        question("cocktail_passed", "Passed appetizers", "check", when={"food_selected": ("Yes",), "event_format": ("Cocktail style",)}),
+        question("cocktail_hot", "Hot food station", "check", when={"food_selected": ("Yes",), "event_format": ("Cocktail style",), "corporate_event": ("No",)}),
+        question("cocktail_passed", "Passed appetizers", "check", when={"food_selected": ("Yes",), "event_format": ("Cocktail style",), "corporate_event": ("No",)}),
         question("lounge_service", "Service style", "fixed", when={"food_selected": ("Yes",), "event_format": ("Lounge dining",)}, options=("Buffet style",)),
         question("banquet_service", "Select service style", "choice", when={"food_selected": ("Yes",), "event_format": ("Banquet Style",)}, options=("Buffet style", "Family style", "Plated service")),
+        question("corporate_appetizers", "Add in-house appetizers", "check", when={"corporate_food_addons": ("Yes",), "food_provider": ("In-House",)}),
+        question("corporate_hot_station", "Add a hot food station", "check", when={"corporate_food_addons": ("Yes",), "food_provider": ("In-House",)}),
         question("catering_company", "Catering company name", when={"external_food": ("Yes",)}),
         question("caterer_phone", "Caterer phone number", "tel", when={"external_food": ("Yes",)}),
         question("caterer_email", "Caterer email address", "email", when={"external_food": ("Yes",)}),
@@ -271,10 +282,10 @@ QUESTIONS = {
         question("add_grazing", "Add a grazing table", "check", when={"food_selected": ("Yes",), "event_format": ("Lounge dining", "Banquet Style")}, help_text=ADD_ON_FOOD),
         question("grazing_size", "In-house grazing table size", "choice", when={"in_house_grazing": ("Yes",)}, options=GRAZING_SIZES),
         question("grazing_dietary", GRAZING_DIETARY, "long", when={"in_house_grazing": ("Yes",)}),
-        question("passing_included", "Add passing service", "fixed_check", when={"in_house_appetizers": ("Yes",), "in_house_cocktail": ("No",)}, help_text="Selected automatically with your in-house appetizer package."),
-        question("passing_service", "Add passing service", "check", when={"standard_catering": ("Yes",), "in_house_appetizers": ("No",), "in_house_cocktail": ("No",)}, help_text="Staff pass appetizers you provide. This service does not include food."),
+        question("passing_included", "Add passing service", "fixed_check", when={"in_house_appetizers": ("Yes",), "in_house_cocktail": ("No",), "corporate_event": ("No",)}, help_text="Selected automatically with your in-house appetizer package."),
+        question("passing_service", "Add passing service", "check", when={"standard_catering": ("Yes",), "in_house_appetizers": ("No",), "in_house_cocktail": ("No",), "corporate_event": ("No",)}, help_text="Staff pass appetizers you provide. This service does not include food."),
         question("passing_fee", "Passing service fee", "notice", when={"passing_service": ("Yes",), "outside_passing": ("Yes",)}, help_text="An additional fee applies for passing service without in-house catering."),
-        question("cake_cutting", "Add cake cutting", "check", when={"standard_catering": ("Yes",)}, help_text="Our staff will cut, plate and serve your cake to your guests. Subject to an additional fee if not already part of your package"),
+        question("cake_cutting", "Add cake cutting", "check", when={"standard_catering": ("Yes",), "corporate_event": ("No",)}, help_text="Our staff will cut, plate and serve your cake to your guests. Subject to an additional fee if not already part of your package"),
     ],
     "Linens & Tableware": [
         question("decor_notice", "Decor", "notice", help_text=DECOR_NOTICE),
@@ -452,6 +463,8 @@ def schedule_issue(answers):
 
 def catering_conditions(answers):
     arts = answers.get("type") == "Arts & Education"
+    corporate = answers.get("type") == "Corporate"
+    corporate_catering = answers.get("corporate_catering") == "Yes"
     only_ceremony = ceremony_only(answers)
     provider = answers.get("food_provider")
     event_format = selected_format(answers)
@@ -463,14 +476,22 @@ def catering_conditions(answers):
         "chef_experience", "cocktail_passed", "add_passed"
     ))
     return {
+        "arts_event": "Yes" if arts else "No",
+        "corporate_event": "Yes" if corporate else "No",
+        "corporate_food_addons": "Yes" if corporate and event_format in ("Seminar", "Cocktail style", "Lounge dining") else "No",
         "standard_catering": "No" if arts or only_ceremony else "Yes",
+        "select_food_provider": "Yes" if not arts and not only_ceremony and (not corporate or corporate_catering) else "No",
         "ceremony_only": "Yes" if only_ceremony else "No",
         "seated_reception": "No" if event_format == "Cocktail style" else "Yes",
         "in_house_cocktail": "Yes" if in_house and event_format == "Cocktail style" else "No",
-        "in_house_hot_menu": "Yes" if appetizers or (in_house and answers.get("cocktail_hot") == "Yes") else "No",
+        "in_house_hot_menu": "Yes" if appetizers or (in_house and any(
+            answers.get(key) == "Yes" for key in ("cocktail_hot", "corporate_appetizers", "corporate_hot_station")
+        )) else "No",
         "additional_food": answers.get("ceremony_extra_food_requested" if only_ceremony else "extra_food_requested", ""),
         "open_bar_selected": "Yes" if answers.get("bar_package") in BAR_PACKAGES.keys() - {"No open bar", "Cash bar"} else "No",
-        "outside_food_allowed": "No" if answers.get("type") == "Corporate" else "Yes",
+        "outside_food_allowed": "Yes" if (not arts or answers.get("arts_catering") == "Yes") and (
+            not corporate or corporate_catering
+        ) else "No",
         "event_format": event_format,
         "full_wedding": "Yes" if all(answers.get(key) in options for key, options in CEREMONY_AND_RECEPTION.items()) else "No",
         "automatic_linens": "Yes" if automatic_linens else "No",
@@ -494,7 +515,7 @@ REQUIRED_FIELDS = {
     *(field["key"] for field in QUESTIONS["Event Details"]),
     "ceremony_layout", "cocktail_hour_confirm", "private_format", "wedding_format",
     "reception_format", "corporate_format", "sweetheart", "arts_setup", "lounge_ack",
-    "vendor_service", "arts_food", "banquet_service", "catering_company",
+    "corporate_catering", "vendor_service", "arts_food", "banquet_service", "catering_company",
     "caterer_phone", "caterer_email", "caterer_menu", "grazing_size",
     "buffet_side", "buffet_pasta", "buffet_rice", "buffet_salad", "dinner_dessert", "extra_food_requested", "ceremony_extra_food_requested", "extra_food",
     "linens", "linens_ack", "linen_color", "linen_custom", "napkin_color", "napkin_custom",
@@ -526,6 +547,10 @@ def capacity_state(answers):
     lounge = event_format == "Lounge dining"
     acknowledge = lounge and guests is not None and CAPACITY["lounge_notice"] < guests <= CAPACITY["seated"]
     errors = []
+    if answers.get("additional_tables") == "Yes" and not any(
+        int(answers.get(key) or 0) > 0 for key in ("rectangular_table_count", "round_table_count")
+    ):
+        errors.append("Enter a quantity for at least one type of additional table.")
     if guests is not None:
         if guests > CAPACITY["cocktail"]:
             errors.append("The venue can accommodate a maximum of 100 guests.")
@@ -591,6 +616,10 @@ def collect(form):
                 value = "Yes"
             else:
                 value = form.get(key, [""])[0].strip()
+            if key == "layout" and value == "lounge-2":
+                value = "lounge-1"
+            if key == "food_provider" and not value and accepted.get("type") == "Corporate":
+                value = "In-House"
             if key == "banquet_service" and not value and accepted.get("vendor_service") == "Drop-off catering":
                 value = "Buffet style"
             options = {"yes_no": ("Yes", "No"), "binary": ("Yes", "No"), "check": ("Yes",), "time": TIME_SLOTS}.get(kind, field["options"])
@@ -725,7 +754,7 @@ def render_form():
             if key == "ceremony_layout" and INDOOR_CEREMONY_PHOTO:
                 photo = escape(media_url(INDOOR_CEREMONY_PHOTO), quote=True)
                 fields.append(f'<figure data-when="{conditions}"><img src="{photo}" alt="Chairs arranged in rows for an indoor ceremony"><figcaption>Standard indoor ceremony arrangement</figcaption></figure>')
-            if key == "terrace_setup":
+            if key in ("terrace_setup", "terrace_setup_other"):
                 photo = Path(__file__).with_name("media") / TERRACE_COCKTAIL_PHOTO
                 if photo.is_file():
                     src = escape(media_url(TERRACE_COCKTAIL_PHOTO), quote=True)
@@ -835,12 +864,13 @@ def render_form():
       <button type="button" id="back" hidden>Back</button>
       <button type="button" id="next">Next</button>
       <button type="button" id="return-review" hidden>Return to review</button>
-      <button type="button" id="save-draft" class="secondary">Save and finish later</button>
       <button type="submit" id="submit" hidden>Submit event details</button>
     </nav>
+    <div id="draft-tools" aria-label="Save options">
+      <button type="button" id="save-draft" class="secondary">Save and finish later</button>
+      <button type="button" id="copy-draft-link" class="secondary" disabled>Copy private link</button>
+    </div>
     <p id="draft-status" role="status" aria-live="polite" hidden></p>
-    <p id="draft-link-tools" hidden><button type="button" class="secondary" id="copy-draft-link">Copy private link</button>
-      <input id="private-draft-link" aria-label="Private form link" readonly></p>
     </form>
     <dialog id="plan-lightbox" aria-labelledby="plan-lightbox-title">
       <div class="lightbox-header">
@@ -885,12 +915,13 @@ const submit = document.querySelector('#submit');
 const returnReview = document.querySelector('#return-review');
 const saveDraft = document.querySelector('#save-draft');
 const draftStatus = document.querySelector('#draft-status');
-const draftLink = document.querySelector('#private-draft-link');
+const copyDraftLink = document.querySelector('#copy-draft-link');
 const layout = form.elements.layout;
 const custom = 'Request custom layout';
 let step = 0;
 let editing = false;
 let savingDraft = false;
+let privateLink = '';
 
 function draftMessage(message) {
   draftStatus.textContent = message;
@@ -909,8 +940,8 @@ function connectDraft(token, result) {
   form.elements.draft_version.value = String(result.version);
   form.elements.primary_email.readOnly = true;
   submit.textContent = result.revision ? 'Submit updated details' : 'Submit event details';
-  draftLink.value = window.location.origin + '/#resume=' + token;
-  document.querySelector('#draft-link-tools').hidden = false;
+  privateLink = window.location.origin + '/#resume=' + token;
+  copyDraftLink.disabled = false;
 }
 
 saveDraft.onclick = async () => {
@@ -929,7 +960,7 @@ saveDraft.onclick = async () => {
   try {
     const result = await draftRequest('save', data);
     connectDraft(result.token, result);
-    window.history.replaceState(null, '', draftLink.value);
+    window.history.replaceState(null, '', privateLink);
     draftMessage(result.emailed
       ? 'Progress saved. Check your primary email for your private link.'
       : 'Progress saved. Copy your private link to return later. We couldn’t email it right now.');
@@ -942,14 +973,12 @@ saveDraft.onclick = async () => {
   }
 };
 
-document.querySelector('#copy-draft-link').onclick = async () => {
+copyDraftLink.onclick = async () => {
   try {
-    await navigator.clipboard.writeText(draftLink.value);
+    await navigator.clipboard.writeText(privateLink);
     draftMessage('Private link copied.');
   } catch {
-    draftLink.select();
-    draftLink.focus();
-    draftMessage('Use your browser’s copy command to copy the private link.');
+    draftMessage('Clipboard access was blocked. Allow clipboard access in your browser and try again.');
   }
 };
 
@@ -963,8 +992,12 @@ function restoreAnswers(answers) {
       input.value = saved[0];
     }
   }
+  if (answers.type?.[0] === 'Corporate' && !answers.corporate_catering && answers.food_provider?.[0] === 'In-House') {
+    form.elements.corporate_catering.value = 'Yes';
+  }
   update();
-  layout.value = answers.layout?.[0] || '';
+  const savedLayout = answers.layout?.[0] || '';
+  layout.value = savedLayout === 'lounge-2' ? 'lounge-1' : savedLayout;
   update();
   if (answers.banquet_service) form.elements.banquet_service.value = answers.banquet_service[0];
   update();
@@ -1046,6 +1079,8 @@ function showNotice(id, message) {
 
 function conditionValue(key) {
   const type = value('type');
+  const corporate = type === 'Corporate';
+  const corporateCatering = value('corporate_catering') === 'Yes';
   const ceremonyOnly = isCeremonyOnly();
   const provider = value('food_provider');
   const artsFood = value('arts_food');
@@ -1056,14 +1091,19 @@ function conditionValue(key) {
   const dinner = inHouse && ['Family style', 'Plated service'].includes(value('banquet_service'));
   const appetizers = inHouse && ['chef_experience', 'cocktail_passed', 'add_passed'].some(value);
   const derived = {
+    arts_event: type === 'Arts & Education' ? 'Yes' : 'No',
+    corporate_event: corporate ? 'Yes' : 'No',
+    corporate_food_addons: corporate && ['Seminar', 'Cocktail style', 'Lounge dining'].includes(format) ? 'Yes' : 'No',
     standard_catering: type === 'Arts & Education' || ceremonyOnly ? 'No' : 'Yes',
+    select_food_provider: type !== 'Arts & Education' && !ceremonyOnly && (!corporate || corporateCatering) ? 'Yes' : 'No',
     ceremony_only: ceremonyOnly ? 'Yes' : 'No',
     seated_reception: format === 'Cocktail style' ? 'No' : 'Yes',
     in_house_cocktail: inHouse && format === 'Cocktail style' ? 'Yes' : 'No',
-    in_house_hot_menu: appetizers || (inHouse && value('cocktail_hot')) ? 'Yes' : 'No',
+    in_house_hot_menu: appetizers || (inHouse && ['cocktail_hot', 'corporate_appetizers', 'corporate_hot_station'].some(value)) ? 'Yes' : 'No',
     additional_food: value(ceremonyOnly ? 'ceremony_extra_food_requested' : 'extra_food_requested'),
     open_bar_selected: ['Sip & Savor', 'Spirits', 'Classic', 'Indulgence', 'Extravagance'].includes(value('bar_package')) ? 'Yes' : 'No',
-    outside_food_allowed: type === 'Corporate' ? 'No' : 'Yes',
+    outside_food_allowed: (type !== 'Arts & Education' || value('arts_catering') === 'Yes') &&
+      (!corporate || corporateCatering) ? 'Yes' : 'No',
     event_format: format,
     full_wedding: type === 'Wedding' && value('wedding_type') === 'Ceremony & Reception' ? 'Yes' : 'No',
     automatic_linens: automaticLinens ? 'Yes' : 'No',
@@ -1107,6 +1147,7 @@ function updateCateringChoices(key) {
     option.disabled = unavailable;
     if (unavailable && option.selected) control.value = '';
   }
+  if (key === 'food_provider' && !control.disabled && value('type') === 'Corporate') control.value = 'In-House';
   if (key === 'banquet_service' && dropoff && !control.disabled) control.value = 'Buffet style';
 }
 
@@ -1145,6 +1186,9 @@ function capacityState() {
 }
 
 function capacityError(state, includeAcknowledgment = true) {
+  if (value('additional_tables') && !['rectangular_table_count', 'round_table_count'].some(key => Number(value(key)) > 0)) {
+    return 'Enter a quantity for at least one type of additional table.';
+  }
   const {guests, format, catered, lounge, standing, acknowledge} = state;
   if (guests !== null) {
     if (guests > capacity.cocktail) return 'The venue can accommodate a maximum of 100 guests.';
@@ -1503,6 +1547,9 @@ class FormHandler(BaseHTTPRequestHandler):
         #plan-image-frame.zoomed img{{width:150%;min-width:60rem;max-width:none;max-height:none}}
         #review-answers h2{{display:inline-block;margin:0 .7rem 0 0;font-size:1.15rem}}
         nav{{display:flex;flex-wrap:wrap;gap:.6rem}}
+        #draft-tools{{display:flex;flex-wrap:wrap;gap:.45rem;width:fit-content;margin-top:1.25rem;padding:.45rem;background:#f3f0e8;border:1px solid #d6d0c4;border-radius:.4rem}}
+        #draft-tools button{{font-size:.85rem;padding:.42rem .72rem}}
+        #draft-tools button:disabled{{opacity:.5;cursor:default}}
         button{{background:#383328;color:white;border:1px solid transparent;border-radius:.3rem;padding:.72rem 1.15rem;font:inherit;cursor:pointer}}
         .secondary,#back{{background:#f1eee6;color:#302b23;border-color:#cac2b2}}
         dd{{margin:0 0 .9rem;overflow-wrap:anywhere}}dt{{font-weight:650}}pre{{white-space:pre-wrap;overflow-wrap:anywhere}}
