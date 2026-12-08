@@ -384,6 +384,18 @@ PUBLIC_ORIGIN = os.environ.get("ATMOSFERA_PUBLIC_ORIGIN", "").rstrip("/")
 ACCESS_PASSWORD = os.environ.get("ATMOSFERA_ACCESS_PASSWORD", "")
 
 
+def vendor_agreement_path():
+    """Find the agreement under its published filename or its original PDF name."""
+    for folder in (Path(__file__).with_name("media"), Path(__file__).parent):
+        if not folder.is_dir():
+            continue
+        for candidate in (VENDOR_AGREEMENT, "Vendor Policy Agreement.pdf"):
+            path = folder / candidate
+            if path.is_file():
+                return path
+    return None
+
+
 def database():
     connection = sqlite3.connect(DB)
     connection.execute("""CREATE TABLE IF NOT EXISTS submissions (
@@ -802,12 +814,12 @@ def queue_caterer_agreement(db, booking, sections):
 
 
 def send_caterer_agreements():
-    agreement = Path(__file__).with_name("media") / VENDOR_AGREEMENT
+    agreement = vendor_agreement_path()
     with closing(database()) as db:
         pending = db.execute("SELECT booking, recipient FROM caterer_agreements WHERE sent_at IS NULL").fetchall()
     if not pending:
         return
-    if not agreement.is_file():
+    if agreement is None:
         print("Caterer agreement email pending: vendor policy PDF is missing.", file=sys.stderr, flush=True)
         return
     for booking, recipient in pending:
@@ -863,10 +875,13 @@ def render_form():
             if kind in ("notice", "group", "guidelines"):
                 if kind == "guidelines":
                     filename = field["download"]
-                    guidelines = Path(__file__).with_name("media") / filename
+                    is_vendor_agreement = filename in (CATERER_GUIDELINES, VENDOR_AGREEMENT)
+                    guidelines = vendor_agreement_path() if is_vendor_agreement else Path(__file__).with_name("media") / filename
+                    if is_vendor_agreement:
+                        filename = VENDOR_AGREEMENT
                     document_name = escape(label.lower())
                     link = (f'<a href="{escape(media_url(filename), quote=True)}" download>Download {document_name} (PDF)</a>'
-                            if guidelines.is_file() else f'<p>The {document_name} PDF will be available here once added.</p>')
+                            if guidelines and guidelines.is_file() else f'<p>The {document_name} PDF will be available here once added.</p>')
                     fields.append(f'<div class="notice" data-when="{conditions}" hidden><p>{escape(field["help"])}</p>{link}</div>')
                     continue
                 content = field["help"] if kind == "notice" else label
@@ -1777,9 +1792,9 @@ class FormHandler(BaseHTTPRequestHandler):
         if path.startswith("/media/"):
             filename = unquote(path.removeprefix("/media/"))
             configured = {INDOOR_CEREMONY_PHOTO, TERRACE_COCKTAIL_PHOTO, GENERAL_FLOOR_PLAN, CATERER_GUIDELINES, VENDOR_AGREEMENT, *(row[key] for row in LAYOUTS for key in ("photo", "pdf")), *(plan_preview(row["pdf"]) for row in LAYOUTS if row["pdf"])}
-            media = Path(__file__).with_name("media") / filename
+            media = vendor_agreement_path() if filename == VENDOR_AGREEMENT else Path(__file__).with_name("media") / filename
             allowed_types = {".pdf", ".jpg", ".jpeg", ".png", ".webp", ".gif"}
-            if filename in configured and filename == Path(filename).name and media.suffix.lower() in allowed_types and media.is_file():
+            if filename in configured and filename == Path(filename).name and media and media.suffix.lower() in allowed_types and media.is_file():
                 body = media.read_bytes()
                 self.send_response(200)
                 self.send_header("Content-Type", mimetypes.guess_type(media.name)[0] or "application/octet-stream")
