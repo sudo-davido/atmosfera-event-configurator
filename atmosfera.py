@@ -276,6 +276,7 @@ QUESTIONS = {
     "Catering": [
         question("ceremony_catering_notice", "Ceremony-only catering", "notice", when={"ceremony_only": ("Yes",)}, help_text="For ceremony-only bookings, Atmosfera’s grazing table is the only catering option we offer. You can also tell us about any additional food you plan to bring."),
         question("ceremony_grazing", "Add an Atmosfera grazing table", "check", when={"ceremony_only": ("Yes",)}),
+        question("corporate_dining_catering_notice", "Catering required", "notice", when={"corporate_dining": ("Yes",)}, help_text="Lounge and banquet dining require catering. Corporate events use in-house catering."),
         question("corporate_catering", "Are you expecting to have any catering?", "yes_no", when={"type": ("Corporate",)}),
         question("food_provider", "Food provided by", "choice", when={"select_food_provider": ("Yes",)}, options=("In-House", "Other vendor")),
         question("corporate_food_explanation", "Corporate catering", "notice", when={"corporate_event": ("Yes",), "food_provider": ("In-House",)}, help_text="In-house catering is selected because it is the only catering option for corporate bookings."),
@@ -534,6 +535,7 @@ def catering_conditions(answers):
     return {
         "arts_event": "Yes" if arts else "No",
         "corporate_event": "Yes" if corporate else "No",
+        "corporate_dining": "Yes" if corporate and event_format in ("Lounge dining", "Banquet Style") else "No",
         "corporate_food_addons": "Yes" if corporate and event_format in ("Seminar", "Cocktail style", "Lounge dining") else "No",
         "standard_catering": "No" if arts or only_ceremony else "Yes",
         "select_food_provider": "Yes" if not arts and not only_ceremony and (not corporate or corporate_catering) else "No",
@@ -693,6 +695,10 @@ def collect(form):
                 raise ValueError("Please check your answers and try again.")
             if kind == "layout" and not value:
                 raise ValueError("Choose a floor plan or request a custom layout.")
+            if key == "corporate_catering" and value != "Yes" and selected_format(accepted) in ("Lounge dining", "Banquet Style"):
+                raise ValueError("Lounge and banquet dining require in-house catering for corporate events.")
+            if key == "food_provider" and not value and selected_format(accepted) in ("Lounge dining", "Banquet Style"):
+                raise ValueError("Select who will provide food for lounge or banquet dining.")
             if key in REQUIRED_FIELDS and not value:
                 raise ValueError(f"Complete this question: “{label}”.")
             if kind == "email" and value and not valid_email(value):
@@ -882,7 +888,8 @@ def render_form():
                     document_name = escape(label.lower())
                     link = (f'<a href="{escape(media_url(filename), quote=True)}" download>Download {document_name} (PDF)</a>'
                             if guidelines and guidelines.is_file() else f'<p>The {document_name} PDF will be available here once added.</p>')
-                    fields.append(f'<div class="notice" data-when="{conditions}" hidden><p>{escape(field["help"])}</p>{link}</div>')
+                    notice_class = "notice vendor-agreement" if key == "vendor_agreement" else "notice"
+                    fields.append(f'<div class="{notice_class}" data-when="{conditions}" hidden><p>{escape(field["help"])}</p>{link}</div>')
                     continue
                 content = field["help"] if kind == "notice" else label
                 tag = "p" if kind == "notice" else "h2"
@@ -1223,6 +1230,7 @@ function conditionValue(key) {
   const derived = {
     arts_event: type === 'Arts & Education' ? 'Yes' : 'No',
     corporate_event: corporate ? 'Yes' : 'No',
+    corporate_dining: corporate && ['Lounge dining', 'Banquet Style'].includes(format) ? 'Yes' : 'No',
     corporate_food_addons: corporate && ['Seminar', 'Cocktail style', 'Lounge dining'].includes(format) ? 'Yes' : 'No',
     standard_catering: type === 'Arts & Education' || ceremonyOnly ? 'No' : 'Yes',
     select_food_provider: type !== 'Arts & Education' && !ceremonyOnly && (!corporate || corporateCatering) ? 'Yes' : 'No',
@@ -1482,6 +1490,16 @@ function updateLayout(state) {
 }
 
 function update() {
+  const format = config.format_keys.map(value).find(Boolean) || '';
+  const dining = ['Lounge dining', 'Banquet Style'].includes(format);
+  const corporateDining = value('type') === 'Corporate' && dining;
+  const corporateCatering = form.elements.corporate_catering;
+  const noCatering = [...corporateCatering.options].find(option => option.value === 'No');
+  noCatering.disabled = corporateDining;
+  if (corporateDining && corporateCatering.value === 'No') corporateCatering.value = '';
+  const foodProvider = form.elements.food_provider;
+  foodProvider.required = dining;
+  foodProvider.labels[0].textContent = dining ? 'Food provided by *' : 'Food provided by';
   for (const group of form.querySelectorAll('[data-when]')) {
     const shown = Object.entries(JSON.parse(group.dataset.when))
       .every(([key, allowed]) => allowed.includes(conditionValue(key)));
@@ -1725,6 +1743,7 @@ class FormHandler(BaseHTTPRequestHandler):
         .check input{{width:1.1rem;height:1.1rem;order:-1;margin:0;accent-color:#303f32}}
         .check small{{flex-basis:100%;padding-left:1.7rem}}
         .notice{{border-left:4px solid #995719;background:#faebd6;padding:1rem;border-radius:.25rem}}
+        .vendor-agreement{{margin-bottom:1.2rem}}
         #progress{{font-size:.9rem;margin:1.5rem 0 0;color:#535448}}
         img{{display:block;max-width:100%;max-height:22rem;border-radius:.35rem;margin-bottom:.5rem}}
         #layout-media{{max-width:36rem}}
@@ -1861,14 +1880,21 @@ class FormHandler(BaseHTTPRequestHandler):
         except (OSError, smtplib.SMTPException, ValueError) as error:
             self.log_error("Coordination email still pending: %s", type(error).__name__)
         with closing(database()) as db:
-            body, sent_at = db.execute("SELECT email, sent_at FROM submissions WHERE id = ?", (identifier,)).fetchone()
-        status = "Sent to coordination." if sent_at else "Your answers are saved. Email to coordination is pending."
+            sent_at = db.execute("SELECT sent_at FROM submissions WHERE id = ?", (identifier,)).fetchone()[0]
+        status = "" if sent_at else "<p>Your answers are saved. Email to coordination is pending.</p>"
         resume = ""
         if link:
             link_status = "Your private link was sent to your primary email." if link_sent else "Keep this private link to return later. We couldn’t email it right now."
             reopen = link.replace("/#resume=", "/?edit=1#resume=", 1)
             resume = f'<p>{link_status} <a href="{escape(reopen, quote=True)}">Reopen this event form</a></p>'
-        self.page(f"<h1>Submission saved</h1><p>{status}</p>{resume}<pre>{escape(body)}</pre><a href='/'>Start a new event form</a>")
+        self.page(
+            "<h1>Submission saved</h1>"
+            "<p>A coordinator will review your submission and reach out in case we have any questions. "
+            "For upcoming events, please allow 1-2 business days for review. "
+            "For events more than 8 weeks out, your coordinator is not assigned yet. "
+            "Please reach out to us directly if you have any questions in the meantime.</p>"
+            f"{status}{resume}"
+        )
 
     def try_booking_link(self, booking, link):
         try:
@@ -1907,3 +1933,4 @@ if __name__ == "__main__":
         database().close()
         print(f"Open {PUBLIC_ORIGIN or RENDER_URL or f'http://{host}:{port}'}/ in your browser.", flush=True)
         HTTPServer((host, port), FormHandler).serve_forever()
+
