@@ -232,13 +232,13 @@ QUESTIONS = {
         question("reception_format", "Reception format", "choice", when=CEREMONY_AND_RECEPTION, options=FORMATS),
         question("corporate_format", "Event format", "choice", when={"type": ("Corporate",)}, options=(*FORMATS, "Seminar")),
         question("arts_setup", "Please describe how you will need the room setup. Please note that tables & seating are limited for this event format", "long", when={"type": ("Arts & Education",)}),
-        question("terrace_setup_other", "Terrace setup", "notice", when={"full_wedding": ("No",)}, help_text=TERRACE_DESCRIPTION),
         question("sweetheart", "Would you like a sweetheart table?", "yes_no", when={**RECEPTION, "seated_reception": ("Yes",)}, help_text="A separate 3' table for the couple."),
         question("lounge_ack", "I acknowledge this", "check"),
-        question("terrace_confirm", "Confirm standard terrace setup", "check", when={**COCKTAIL_LAYOUT, "full_wedding": ("No",)}),
-        question("terrace_custom", "Request custom layout", "check", when={**COCKTAIL_LAYOUT, "full_wedding": ("No",)}),
-        question("terrace_custom_info", "Custom terrace layout", "notice", when={"terrace_custom": ("Yes",)}, help_text=CUSTOM_LAYOUT),
         question("layout", "Choose a floor plan", "layout"),
+        question("terrace_setup_other", "Terrace setup", "notice", when={"full_wedding": ("No",)}, help_text=TERRACE_DESCRIPTION),
+        question("terrace_confirm", "Confirm standard terrace setup", "check", when={**COCKTAIL_LAYOUT, "full_wedding": ("No",)}),
+        question("terrace_custom", "Request custom terrace layout", "check", when={**COCKTAIL_LAYOUT, "full_wedding": ("No",)}),
+        question("terrace_custom_info", "Custom terrace layout", "notice", when={"terrace_custom": ("Yes",)}, help_text=CUSTOM_LAYOUT),
         question("bridal_loft_included", "Bridal Loft", "fixed_check", when={"type": ("Wedding",)}, help_text=f"Included with your wedding package. {BRIDAL_LOFT_NOTICE}"),
         question("bridal_loft_addon", "Bridal Loft · $195 additional charge", "check", when={"type": ("Private Celebration",)}, help_text=BRIDAL_LOFT_NOTICE),
         *(question(key, label, "check", when={
@@ -626,7 +626,7 @@ def collect(form):
             options = catering_options(key, options, accepted)
             if len(value) > 3000 or (value and options and value not in options):
                 raise ValueError("Please check your answers and try again.")
-            if kind == "layout" and not value and not (accepted.get("terrace_confirm") or accepted.get("terrace_custom")):
+            if kind == "layout" and not value:
                 raise ValueError("Choose a floor plan or request a custom layout.")
             if key in REQUIRED_FIELDS and not value:
                 raise ValueError(f"Complete this question: “{label}”.")
@@ -638,8 +638,6 @@ def collect(form):
             if value:
                 if key == "terrace_custom" and accepted.get("terrace_confirm"):
                     raise ValueError("Choose either the standard terrace setup or a custom layout.")
-                if key == "layout" and (accepted.get("terrace_confirm") or accepted.get("terrace_custom")):
-                    raise ValueError("Choose either a terrace option or a floor plan.")
                 if kind == "layout" and value != "Request custom layout":
                     row = eligible_layouts(accepted).get(value)
                     if row is None:
@@ -1148,7 +1146,15 @@ function updateCateringChoices(key) {
     if (unavailable && option.selected) control.value = '';
   }
   if (key === 'food_provider' && !control.disabled && value('type') === 'Corporate') control.value = 'In-House';
-  if (key === 'banquet_service' && dropoff && !control.disabled) control.value = 'Buffet style';
+  if (key === 'banquet_service') {
+    if (dropoff && !control.disabled) {
+      control.value = 'Buffet style';
+      control.dataset.autoBuffet = 'true';
+    } else if (control.dataset.autoBuffet) {
+      control.value = '';
+      delete control.dataset.autoBuffet;
+    }
+  }
 }
 
 function isCeremonyOnly() {
@@ -1291,10 +1297,9 @@ function updateLayout(state) {
     media.append(card);
   }
   const cocktail = format === 'Cocktail style';
-  if (!cocktail || !eligible.size || conditionValue('full_wedding') === 'Yes') layout.add(new Option(custom, custom));
-  const terraceSelected = cocktail && (value('terrace_confirm') || value('terrace_custom'));
-  layout.value = available && !terraceSelected && (selected === custom || eligible.has(selected)) ? selected : '';
-  layout.required = available && !terraceSelected;
+  layout.add(new Option(custom, custom));
+  layout.value = available && (selected === custom || eligible.has(selected)) ? selected : '';
+  layout.required = available;
   layout.labels[0].textContent = layout.required ? 'Choose a floor plan *' : 'Choose a floor plan';
   status.hidden = !available || eligible.size > 0 || cocktail;
   status.textContent = ready
@@ -1429,15 +1434,9 @@ form.addEventListener('input', event => {
   changed.setCustomValidity('');
   if (changed.name === 'terrace_confirm' && changed.checked) {
     form.elements.terrace_custom.checked = false;
-    layout.value = '';
   }
   if (changed.name === 'terrace_custom' && changed.checked) {
     form.elements.terrace_confirm.checked = false;
-    layout.value = '';
-  }
-  if (changed === layout && layout.value) {
-    form.elements.terrace_confirm.checked = false;
-    form.elements.terrace_custom.checked = false;
   }
   if (event.target.matches('select, input[type="number"], input[type="checkbox"], input[type="radio"]')) {
     update();
